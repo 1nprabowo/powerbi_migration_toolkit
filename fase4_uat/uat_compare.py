@@ -101,6 +101,29 @@ def _lookup_connection_env(dataset_id: str, connection_csv_path: str) -> str:
     return "UNKNOWN"
 
 
+def _load_connection_env_map(connection_csv_path: str) -> dict:
+    """
+    Pre-load connection_mapping.csv into a {dataset_id: environment} dict.
+
+    Returns an empty dict if the file is missing or lacks an "environment" column.
+    Replaces per-dataset calls to _lookup_connection_env inside run_uat to reduce
+    repeated full-file scans from O(datasets * rows) to O(rows) total.
+    """
+    result: dict = {}
+    try:
+        with open(connection_csv_path, newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            if "environment" not in (reader.fieldnames or []):
+                return result
+            for row in reader:
+                ds_id = row.get("dataset_id")
+                if ds_id:
+                    result[ds_id] = row.get("environment") or "UNKNOWN"
+    except FileNotFoundError:
+        pass
+    return result
+
+
 def run_uat(
     cfg: dict,
     workspace_id: str,
@@ -151,6 +174,8 @@ def run_uat(
         cfg=api_cfg,
     )
 
+    connection_env_map = _load_connection_env_map(connection_csv)
+
     rows = []
     for dataset in ds_data.get("value", []):
         ds_id = dataset.get("id")
@@ -161,7 +186,7 @@ def run_uat(
 
         # --- diagnostics common to all rows ---
         last_refresh_src = _fetch_last_refresh(source_url, workspace_id, ds_id, src_headers, api_cfg)
-        connection_env = _lookup_connection_env(ds_id, connection_csv)
+        connection_env = connection_env_map.get(ds_id, "UNKNOWN")
         if rls_flags is None:
             rls_email_flag = "UNKNOWN"
         elif rls_flags.get(ds_id, False):

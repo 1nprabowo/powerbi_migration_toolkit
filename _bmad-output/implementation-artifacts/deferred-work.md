@@ -1,10 +1,5 @@
 # Deferred Work
 
-## Deferred from: code review of 6-1-uat-source-target-comparison (2026-05-15)
-
-- **Silent double-zero false PASS** [uat_compare.py] — Both `_fetch_row_count` calls returning `0` on exception produce `src_val == tgt_val → "PASS"`, hiding a total outage. Spec-prescribed AC5 behavior (`return 0`); requires a spec-level change to add `"FAIL (FETCH_ERROR)"` result.
-- **CSV re-read per dataset in `_lookup_connection_env`** [uat_compare.py] — Scans the full connection CSV for every dataset in the loop. Pre-load into a dict before the loop. Performance-only, no correctness impact.
-
 ## Deferred from: code review of 5-2-rls-dax-audit (2026-05-15)
 
 - **Double API scan** [check_rls.py] — `check_rls_roles` and `generate_rls_remediation_csv` each call `_scan_rls_violations` independently. When both run in the same pipeline pass, all dataset + roles API calls are duplicated. Caching/memoisation would require refactoring the call graph.

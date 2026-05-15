@@ -17,6 +17,7 @@ import pytest
 from fase4_uat.uat_compare import (
     _fetch_row_count,
     _fetch_last_refresh,
+    _load_connection_env_map,
     _lookup_connection_env,
     run_uat,
 )
@@ -223,6 +224,41 @@ class TestFetchLastRefresh:
 # ---------------------------------------------------------------------------
 # TestLookupConnectionEnv
 # ---------------------------------------------------------------------------
+
+class TestLoadConnectionEnvMap:
+    def test_returns_empty_dict_when_file_missing(self, tmp_path):
+        result = _load_connection_env_map(str(tmp_path / "nonexistent.csv"))
+        assert result == {}
+
+    def test_returns_empty_dict_when_no_env_column(self, tmp_path):
+        csv_path = tmp_path / "connection_mapping.csv"
+        csv_path.write_text("dataset_id,datasource_type\nds-1,Sql\n", encoding="utf-8")
+
+        result = _load_connection_env_map(str(csv_path))
+        assert result == {}
+
+    def test_pre_loads_all_env_values(self, tmp_path):
+        csv_path = tmp_path / "connection_mapping.csv"
+        csv_path.write_text(
+            "dataset_id,datasource_type,environment\n"
+            "ds-1,Sql,production\n"
+            "ds-2,OData,staging\n",
+            encoding="utf-8",
+        )
+
+        result = _load_connection_env_map(str(csv_path))
+        assert result == {"ds-1": "production", "ds-2": "staging"}
+
+    def test_empty_environment_mapped_to_unknown(self, tmp_path):
+        csv_path = tmp_path / "connection_mapping.csv"
+        csv_path.write_text(
+            "dataset_id,datasource_type,environment\nds-1,Sql,\n",
+            encoding="utf-8",
+        )
+
+        result = _load_connection_env_map(str(csv_path))
+        assert result["ds-1"] == "UNKNOWN"
+
 
 class TestLookupConnectionEnv:
     def test_returns_unknown_when_no_env_column(self, tmp_path):
