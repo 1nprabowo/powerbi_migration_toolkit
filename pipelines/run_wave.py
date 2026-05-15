@@ -32,7 +32,7 @@ import tempfile
 from datetime import datetime
 
 from src.config import load_yaml, apply_defaults, apply_cli_overrides, validate_config
-from src.exceptions import MigrationError, ConfigError, ApiError
+from src.exceptions import MigrationError, ConfigError, ApiError, AuthError
 from src.auth import get_headers
 from src.utils.retry import api_get, api_post
 from src.utils.audit import (
@@ -84,6 +84,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--validate-only", action="store_true",
         help="Run pre-flight checks only — no migration (exits 0 pass, 1 fail)"
+    )
+    parser.add_argument(
+        "--config", default="config/config.yaml", metavar="PATH",
+        help="Path to config.yaml (default: config/config.yaml)"
     )
     return parser
 
@@ -577,7 +581,7 @@ def main(args=None) -> int:
 
     # --- Config pipeline (CLI flags always win) ---
     try:
-        cfg = load_yaml("config/config.yaml")
+        cfg = load_yaml(parsed.config)
         apply_defaults(cfg)
         apply_cli_overrides(cfg, _build_overrides(parsed))
         validate_config(cfg)
@@ -592,13 +596,19 @@ def main(args=None) -> int:
     if parsed.validate_only:
         results = run_preflight(cfg)
         print_preflight_report(results)
+        errors = [r for r in results if not r.passed and r.severity == "error"]
+        if errors:
+            return 1
         output_dir = cfg.get("project", {}).get("output_dir", "output")
-        csv_path, rls_flags = generate_rls_remediation_csv(cfg, output_dir=output_dir)
+        try:
+            csv_path, rls_flags = generate_rls_remediation_csv(cfg, output_dir=output_dir)
+        except AuthError as exc:
+            log.warning("RLS remediation CSV skipped — auth error: %s", exc)
+            return 0
         if csv_path:
             log.info("RLS remediation CSV written: %s", csv_path)
         # rls_flags available for run_uat calls (Stories 6.3/6.4 integration)
-        errors = [r for r in results if not r.passed and r.severity == "error"]
-        return 1 if errors else 0
+        return 0
 
     # --- Normal wave path ---
     try:

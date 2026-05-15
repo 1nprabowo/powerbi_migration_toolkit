@@ -45,7 +45,7 @@ def _fetch_row_count(
         return len(data.get("value", []))
     except Exception:
         log.debug("row count unavailable for dataset %s", dataset_id)
-        return 0
+        return None
 
 
 def _fetch_last_refresh(
@@ -189,7 +189,9 @@ def run_uat(
         tgt_val = _fetch_row_count(target_url, tgt_ws_id, target_ds_id, tgt_headers, api_cfg)
         last_refresh_tgt = _fetch_last_refresh(target_url, tgt_ws_id, target_ds_id, tgt_headers, api_cfg)
 
-        if src_val == tgt_val:
+        if src_val is None or tgt_val is None:
+            result = "FAIL (FETCH_ERROR)"
+        elif src_val == tgt_val:
             result = "PASS"
         elif (
             tolerance_pct > 0

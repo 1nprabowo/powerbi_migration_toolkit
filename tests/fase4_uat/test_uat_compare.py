@@ -101,14 +101,14 @@ class TestFetchRowCount:
             )
         assert result == 3
 
-    def test_returns_zero_on_api_exception(self):
+    def test_returns_none_on_api_exception(self):
         with patch("fase4_uat.uat_compare.api_get",
                    side_effect=Exception("network error")):
             result = _fetch_row_count(
                 "https://api.powerbi.com/v1.0/myorg",
                 "ws-1", "ds-1", {}, {}
             )
-        assert result == 0
+        assert result is None
 
 
 # ---------------------------------------------------------------------------
@@ -174,6 +174,22 @@ class TestRunUat:
         assert rows[0]["result"] == "FAIL (MISSING_IN_TARGET)"
         assert rows[0]["source_value"] is None
         assert rows[0]["target_value"] is None
+
+    def test_fetch_error_both_sides_is_fail(self):
+        # Both row count fetches fail → must be FAIL (FETCH_ERROR), not a false PASS
+        def _api_get(url, **kwargs):
+            if url.endswith("/datasets"):
+                return {"value": [{"id": "ds-1", "name": "Sales DS"}]}
+            if "/refreshes" in url:
+                raise Exception("network error")
+            return {"value": []}
+
+        with patch("fase4_uat.uat_compare.api_get", side_effect=_api_get), \
+             patch("fase4_uat.uat_compare.get_headers", return_value={}):
+            rows = run_uat(_cfg(), "ws-src", _state({"ds-1": "tgt-ds-1"}),
+                           target_workspace_id="ws-tgt")
+
+        assert rows[0]["result"] == "FAIL (FETCH_ERROR)"
 
 
 # ---------------------------------------------------------------------------
