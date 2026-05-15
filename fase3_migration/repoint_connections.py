@@ -245,6 +245,13 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
     proceeds without triggering this gate. Consistent with all() on empty = True in the loop.
     audit: Optional AuditWriter; skips logging when None.
     """
+    # Guard: workspace_id must be present in state (orchestration bug if missing)
+    if workspace_id not in state.get("workspaces", {}):
+        raise _ApiError(
+            f"workspace_id '{workspace_id}' not found in state['workspaces'] — "
+            f"this indicates a bug in the orchestration layer that populates state before calling run_connection_repoint"
+        )
+
     # FR23 self-enforcement gate (defense-in-depth — do NOT remove; orchestration loop is primary)
     gateway_map = state["workspaces"][workspace_id].get("gateway_map", {})
     if any(v.get("status") == "unmapped" for v in gateway_map.values()):

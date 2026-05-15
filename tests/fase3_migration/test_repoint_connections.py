@@ -192,3 +192,19 @@ class TestEmptyGatewayMapProceeds:
 
         # Should not raise — any() on empty = False
         run_connection_repoint(cfg, "ws-src", state)
+
+
+# ---------------------------------------------------------------------------
+# TestMissingWorkspaceInStateRaisesApiError
+# ---------------------------------------------------------------------------
+
+class TestMissingWorkspaceInStateRaisesApiError:
+    """workspace_id absent from state['workspaces'] → ApiError (orchestration bug guard)."""
+
+    def test_missing_workspace_key_raises(self, tmp_path):
+        conn_csv = _write_conn_csv(tmp_path)
+        cfg = _cfg(dry_run=True, conn_csv=conn_csv)
+        state = {"workspaces": {}}  # workspace_id not present
+
+        with pytest.raises(ApiError, match="not found in state"):
+            run_connection_repoint(cfg, "ws-src", state)
