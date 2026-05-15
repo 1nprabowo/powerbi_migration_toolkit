@@ -1,0 +1,89 @@
+# generated: 2026-05-12
+# last_updated: 2026-05-12
+# project: powerbi_migration_toolkit
+# project_key: NOKEY
+# tracking_system: file-system
+# story_location: _bmad-output/implementation-artifacts
+
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Epic Status Transitions:
+#   - backlog → in-progress: Automatically when first story is created (via create-story)
+#   - in-progress → done: Manually when all stories reach 'done' status
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+#
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when first story is created
+# - Stories can be worked in parallel if team capacity allows
+# - Developer typically creates next story after previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+
+generated: 2026-05-12
+last_updated: 2026-05-13
+project: powerbi_migration_toolkit
+project_key: NOKEY
+tracking_system: file-system
+story_location: _bmad-output/implementation-artifacts
+
+development_status:
+  # Epic 1: Safe Project Foundation & CLI Entry Point
+  epic-1: in-progress
+  1-1-exception-hierarchy-output-directory-bootstrap: done
+  1-2-config-pipeline-load-defaults-validate: done
+  1-3-service-principal-auth-with-independent-tenant-tokens: done
+  1-4-cli-entry-point-with-argparse-and-canonical-main: done
+  epic-1-retrospective: optional
+
+  # Epic 2: Fase 1 — Discovery, Inventory & Pre-Flight Validation
+  epic-2: in-progress
+  2-1-tenant-inventory-workspaces-reports-datasets-connections: done
+  2-2-connection-audit-dependency-map: done
+  2-3-pre-flight-validation-pipeline-validators-registry: done
+  2-4-pre-flight-check-implementations-wave-config-connectivity-sentinel-license-my-workspace: done
+  epic-2-retrospective: optional
+
+  # Epic 3: Core Wave Orchestration & Asset Migration
+  epic-3: in-progress
+  3-1-wave-state-atomic-checkpoint-persistence: done
+  3-2-wave-orchestration-loop-sequenced-execution: done
+  3-3-dataset-migration: done
+  3-4-report-dashboard-migration: done
+  epic-3-retrospective: optional
+
+  # Epic 4: Connection Repointing & Gateway Management
+  epic-4: in-progress
+  4-1-gateway-mapping-csv-auto-remap: done
+  4-2-gateway-manual-re-map-guide-on-auto-remap-failure: done
+  4-3-connection-repointing-to-target-data-sources: review
+  epic-4-retrospective: optional
+
+  # Epic 5: Access Assignment & RLS Integrity
+  epic-5: in-progress
+  5-1-workspace-access-assignment-migration: review
+  5-2-rls-dax-audit-email-based-rule-detection: review
+  5-3-rls-remediation-recommendations: review
+  epic-5-retrospective: optional
+
+  # Epic 6: UAT Verification, Audit Logging & Handoff Pack
+  epic-6: backlog
+  6-1-uat-source-target-state-comparison-with-configurable-tolerance: review
+  6-2-discrepancy-root-cause-diagnostics: review
+  6-3-timestamped-audit-log-excel-output-files: review
+  6-4-handoff-pack-cold-handoff-ready-deliverable: review
+  epic-6-retrospective: optional

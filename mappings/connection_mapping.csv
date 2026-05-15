@@ -1,0 +1,2 @@
+dataset_id,workspace_id,datasource_type,old_server,old_database,new_server,new_database,old_gateway_id,new_gateway_id,new_datasource_id
+FILL_DATASET_ID,FILL_TARGET_WS_ID,Sql,old-sql.vale.com,OldDB,new-sql.ptvi.com,NewDB,,,

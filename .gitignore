@@ -1,0 +1,23 @@
+# Credentials — NEVER commit these
+config/config*.yaml
+.env
+*.env
+
+# Output files (generated per run)
+output/
+logs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
