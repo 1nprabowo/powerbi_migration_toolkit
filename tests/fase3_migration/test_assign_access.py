@@ -249,3 +249,121 @@ class TestNon404HttpErrorReraises:
              patch("fase3_migration.assign_access._api_post", side_effect=mock_exc):
             with pytest.raises(requests.HTTPError):
                 run_access_assignment(cfg, "ws-src")
+
+
+# ---------------------------------------------------------------------------
+# TestMultipleGroupsInWorkspace
+# ---------------------------------------------------------------------------
+
+class TestMultipleGroupsInWorkspace:
+    """CSV with 2 rows for the same target workspace → api_post called twice."""
+
+    def test_api_post_called_once_per_group(self, tmp_path):
+        content = (
+            "target_workspace_id,group_object_id,group_display_name,role\n"
+            "ws-tgt,grp-obj-1,SG-PBI-Admin,Admin\n"
+            "ws-tgt,grp-obj-2,SG-PBI-Member,Member\n"
+        )
+        _write_user_csv(tmp_path, content)
+        _write_ws_csv(tmp_path)
+        cfg = _cfg(tmp_path, dry_run=False)
+
+        with patch("fase3_migration.assign_access._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.assign_access._api_post",
+                   return_value={"status": "ok"}) as mock_post:
+            run_access_assignment(cfg, "ws-src")
+
+        assert mock_post.call_count == 2
+
+
+# ---------------------------------------------------------------------------
+# TestMissingRequiredColumns
+# ---------------------------------------------------------------------------
+
+class TestMissingRequiredColumns:
+    """CSV missing required columns → FileNotFoundError with descriptive message."""
+
+    def test_missing_required_column_raises(self, tmp_path):
+        bad_csv = tmp_path / "user_access_matrix.csv"
+        bad_csv.write_text(
+            "group_object_id,group_display_name\ngrp-obj-1,SG-PBI-Admin\n",
+            encoding="utf-8",
+        )
+        cfg = _cfg(tmp_path, user_csv=str(bad_csv))
+
+        with pytest.raises(FileNotFoundError, match="missing required column"):
+            run_access_assignment(cfg, "ws-src")
+
+
+# ---------------------------------------------------------------------------
+# TestWorkspaceMappingAbsent
+# ---------------------------------------------------------------------------
+
+class TestWorkspaceMappingAbsent:
+    """workspace_mapping.csv absent → workspace_id used directly to filter rows."""
+
+    def test_no_mapping_csv_uses_source_id_as_target(self, tmp_path):
+        # CSV rows keyed to "ws-src" (no mapping file → source ID used as target)
+        content = (
+            "target_workspace_id,group_object_id,group_display_name,role\n"
+            "ws-src,grp-obj-1,SG-PBI-Admin,Admin\n"
+        )
+        _write_user_csv(tmp_path, content)
+        # Do NOT write workspace_mapping.csv
+        cfg = _cfg(tmp_path, dry_run=False)
+
+        with patch("fase3_migration.assign_access._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.assign_access._api_post",
+                   return_value={"status": "ok"}) as mock_post:
+            run_access_assignment(cfg, "ws-src")
+
+        mock_post.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# TestMultipleWorkspacesInCsv
+# ---------------------------------------------------------------------------
+
+class TestMultipleWorkspacesInCsv:
+    """CSV has rows for two workspaces → only the rows matching the resolved target are posted."""
+
+    def test_only_target_workspace_rows_processed(self, tmp_path):
+        content = (
+            "target_workspace_id,group_object_id,group_display_name,role\n"
+            "ws-tgt,grp-obj-1,SG-PBI-Admin,Admin\n"
+            "ws-other,grp-obj-2,SG-Other,Member\n"
+        )
+        _write_user_csv(tmp_path, content)
+        _write_ws_csv(tmp_path, src="ws-src", tgt="ws-tgt")
+        cfg = _cfg(tmp_path, dry_run=False)
+
+        with patch("fase3_migration.assign_access._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.assign_access._api_post",
+                   return_value={"status": "ok"}) as mock_post:
+            run_access_assignment(cfg, "ws-src")
+
+        # Only the ws-tgt row should be posted
+        assert mock_post.call_count == 1
+        payload = mock_post.call_args.kwargs["payload"]
+        assert payload["identifier"] == "grp-obj-1"
+
+
+# ---------------------------------------------------------------------------
+# TestAssignAccessAudit
+# ---------------------------------------------------------------------------
+
+class TestAssignAccessAudit:
+    """When audit param is provided, audit.log is called exactly once."""
+
+    def test_audit_log_called_when_audit_provided(self, tmp_path):
+        _write_user_csv(tmp_path)
+        _write_ws_csv(tmp_path)
+        cfg = _cfg(tmp_path, dry_run=True)
+        mock_audit = MagicMock()
+
+        run_access_assignment(cfg, "ws-src", audit=mock_audit)
+
+        mock_audit.log.assert_called_once()

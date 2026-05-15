@@ -206,3 +206,164 @@ class TestRunGatewayRemapDryRun:
         entry = list(gmap.values())[0]
         assert entry["status"] == "remapped"
         assert entry["source_gateway_name"] == "OnPremGW"
+
+
+# ---------------------------------------------------------------------------
+# TestRunGatewayRemapEmptyDatasources
+# ---------------------------------------------------------------------------
+
+class TestRunGatewayRemapEmptyDatasources:
+    """Dataset with no datasources — gateway_map initialised but left empty; no error."""
+
+    def test_no_datasources_gateway_map_is_empty(self):
+        cfg = _cfg()
+        state = _state()
+        mo = mock_open(read_data=_GATEWAY_CSV)
+
+        with patch("pipelines.run_wave.os.path.exists", return_value=True), \
+             patch("builtins.open", mo), \
+             patch("pipelines.run_wave.get_headers", return_value=_HEADERS), \
+             patch("pipelines.run_wave.api_get",
+                   side_effect=_api_get_side(datasources_resp=_DATASOURCES_EMPTY)), \
+             patch("pipelines.run_wave.api_post") as mpost:
+            run_gateway_remap(cfg, "ws-src", state)
+
+        mpost.assert_not_called()
+        assert state["workspaces"]["ws-src"]["gateway_map"] == {}
+
+
+# ---------------------------------------------------------------------------
+# TestRunGatewayRemapBindToGatewayPayload
+# ---------------------------------------------------------------------------
+
+class TestRunGatewayRemapBindToGatewayPayload:
+    """BindToGateway POST payload contains correct gatewayObjectId and datasourceObjectIds."""
+
+    def _run(self, cfg, state):
+        mo = mock_open(read_data=_GATEWAY_CSV)
+        mock_post = MagicMock()
+
+        with patch("pipelines.run_wave.os.path.exists", return_value=True), \
+             patch("builtins.open", mo), \
+             patch("pipelines.run_wave.get_headers", return_value=_HEADERS), \
+             patch("pipelines.run_wave.api_get", side_effect=_api_get_side()), \
+             patch("pipelines.run_wave.api_post", mock_post):
+            run_gateway_remap(cfg, "ws-src", state)
+
+        return mock_post
+
+    def test_payload_gateway_object_id_matches_csv_target(self):
+        """gatewayObjectId in payload equals target_gateway_id from CSV (gw-tgt-1)."""
+        mpost = self._run(_cfg(), _state())
+        payload = mpost.call_args.kwargs["payload"]
+        assert payload["gatewayObjectId"] == "gw-tgt-1"
+
+    def test_payload_datasource_object_ids_contains_connection_id(self):
+        """datasourceObjectIds list contains the connection/datasource ID."""
+        mpost = self._run(_cfg(), _state())
+        payload = mpost.call_args.kwargs["payload"]
+        assert "conn-1" in payload["datasourceObjectIds"]
+
+
+# ---------------------------------------------------------------------------
+# TestRunGatewayRemapUsesTargetDatasetId
+# ---------------------------------------------------------------------------
+
+class TestRunGatewayRemapUsesTargetDatasetId:
+    """BindToGateway URL uses target dataset ID from dataset_id_map, not source dataset ID."""
+
+    def test_bind_url_contains_target_dataset_id(self):
+        cfg = _cfg()
+        # dataset_id_map: ds-src-1 → ds-tgt-1
+        state = _state()
+        mo = mock_open(read_data=_GATEWAY_CSV)
+        mock_post = MagicMock()
+
+        with patch("pipelines.run_wave.os.path.exists", return_value=True), \
+             patch("builtins.open", mo), \
+             patch("pipelines.run_wave.get_headers", return_value=_HEADERS), \
+             patch("pipelines.run_wave.api_get", side_effect=_api_get_side()), \
+             patch("pipelines.run_wave.api_post", mock_post):
+            run_gateway_remap(cfg, "ws-src", state)
+
+        url = mock_post.call_args.args[0]
+        assert "/datasets/ds-tgt-1/" in url
+        assert "/datasets/ds-src-1/" not in url
+
+
+# ---------------------------------------------------------------------------
+# TestRunGatewayRemapMixedDatasources
+# ---------------------------------------------------------------------------
+
+class TestRunGatewayRemapMixedDatasources:
+    """One dataset with two datasources: one matches CSV (remapped), one doesn't (unmapped)."""
+
+    _TWO_SOURCES = {
+        "value": [
+            {
+                "datasourceId": "conn-1",
+                "gatewayId": "gw-src-1",
+                "connectionDetails": {"gateway": "OnPremGW"},   # matches CSV
+            },
+            {
+                "datasourceId": "conn-2",
+                "gatewayId": "gw-src-2",
+                "connectionDetails": {"gateway": "UnknownGW"},  # no match
+            },
+        ]
+    }
+
+    def test_gateway_map_has_remapped_and_unmapped_entries(self):
+        cfg = _cfg()
+        state = _state()
+        mo = mock_open(read_data=_GATEWAY_CSV)
+
+        with patch("pipelines.run_wave.os.path.exists", return_value=True), \
+             patch("builtins.open", mo), \
+             patch("pipelines.run_wave.get_headers", return_value=_HEADERS), \
+             patch("pipelines.run_wave.api_get",
+                   side_effect=_api_get_side(datasources_resp=self._TWO_SOURCES)), \
+             patch("pipelines.run_wave.api_post"):
+            run_gateway_remap(cfg, "ws-src", state)
+
+        gmap = state["workspaces"]["ws-src"]["gateway_map"]
+        assert gmap["conn-1"]["status"] == "remapped"
+        assert gmap["conn-2"]["status"] == "unmapped"
+
+    def test_api_post_called_only_for_matched_entry(self):
+        """api_post called once (for conn-1 match), not twice."""
+        cfg = _cfg()
+        state = _state()
+        mo = mock_open(read_data=_GATEWAY_CSV)
+
+        with patch("pipelines.run_wave.os.path.exists", return_value=True), \
+             patch("builtins.open", mo), \
+             patch("pipelines.run_wave.get_headers", return_value=_HEADERS), \
+             patch("pipelines.run_wave.api_get",
+                   side_effect=_api_get_side(datasources_resp=self._TWO_SOURCES)), \
+             patch("pipelines.run_wave.api_post") as mpost:
+            run_gateway_remap(cfg, "ws-src", state)
+
+        assert mpost.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# TestRunGatewayRemapAudit
+# ---------------------------------------------------------------------------
+
+class TestRunGatewayRemapAudit:
+    """audit param accepted without error (run_gateway_remap accepts but does not use audit)."""
+
+    def test_audit_param_does_not_raise(self):
+        """Passing an audit object is a no-op — function completes normally."""
+        cfg = _cfg()
+        state = _state()
+        mock_audit = MagicMock()
+        mo = mock_open(read_data=_GATEWAY_CSV)
+
+        with patch("pipelines.run_wave.os.path.exists", return_value=True), \
+             patch("builtins.open", mo), \
+             patch("pipelines.run_wave.get_headers", return_value=_HEADERS), \
+             patch("pipelines.run_wave.api_get", side_effect=_api_get_side()), \
+             patch("pipelines.run_wave.api_post"):
+            run_gateway_remap(cfg, "ws-src", state, audit=mock_audit)  # must not raise

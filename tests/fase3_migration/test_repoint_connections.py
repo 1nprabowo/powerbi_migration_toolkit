@@ -234,3 +234,183 @@ class TestDuplicateDatasetIdWarning:
             run_connection_repoint(cfg, "ws-src", _state())
 
         assert any("Duplicate dataset_id" in r.message for r in caplog.records)
+
+
+# ---------------------------------------------------------------------------
+# TestBlankNewServerRaisesApiError
+# ---------------------------------------------------------------------------
+
+class TestBlankNewServerRaisesApiError:
+    """CSV row with blank new_server → ApiError before any api_patch call."""
+
+    def test_blank_new_server_raises(self, tmp_path):
+        blank_csv = tmp_path / "blank_new_server.csv"
+        blank_csv.write_text(
+            "dataset_id,workspace_id,datasource_type,old_server,old_database,"
+            "new_server,new_database,old_gateway_id,new_gateway_id,new_datasource_id\n"
+            "ds-src-1,ws-tgt,Sql,old-sql.example.com,OldDB,,NewDB,,,\n",
+            encoding="utf-8",
+        )
+        cfg = _cfg(dry_run=False, conn_csv=str(blank_csv))
+        cfg["mappings"]["workspace_csv"] = str(tmp_path / "workspace_mapping.csv")
+        state = _state()
+
+        with patch("fase3_migration.repoint_connections._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.repoint_connections._api_patch") as mocked:
+            with pytest.raises(ApiError, match="blank 'new_server'"):
+                run_connection_repoint(cfg, "ws-src", state)
+
+        mocked.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# TestMissingDatasetIdColumnRaisesApiError
+# ---------------------------------------------------------------------------
+
+class TestMissingDatasetIdColumnRaisesApiError:
+    """CSV without a 'dataset_id' column → ApiError with descriptive message."""
+
+    def test_missing_dataset_id_column_raises(self, tmp_path):
+        bad_csv = tmp_path / "bad.csv"
+        bad_csv.write_text(
+            "workspace_id,old_server,new_server\nws-tgt,old.host,new.host\n",
+            encoding="utf-8",
+        )
+        cfg = _cfg(dry_run=True, conn_csv=str(bad_csv))
+        state = _state()
+
+        with pytest.raises(ApiError, match="missing required 'dataset_id' column"):
+            run_connection_repoint(cfg, "ws-src", state)
+
+
+# ---------------------------------------------------------------------------
+# TestMultipleDatasetsPatchCalledPerDataset
+# ---------------------------------------------------------------------------
+
+class TestMultipleDatasetsPatchCalledPerDataset:
+    """Two entries in dataset_id_map → api_patch called once per dataset."""
+
+    def test_patch_called_twice_for_two_datasets(self, tmp_path):
+        two_row_csv = tmp_path / "two_datasets.csv"
+        two_row_csv.write_text(
+            "dataset_id,workspace_id,datasource_type,old_server,old_database,"
+            "new_server,new_database,old_gateway_id,new_gateway_id,new_datasource_id\n"
+            "ds-src-1,ws-tgt,Sql,old-sql.example.com,OldDB,new-sql.example.com,NewDB,,,\n"
+            "ds-src-2,ws-tgt,Sql,old-sql.example.com,DB2,new-sql.example.com,NewDB2,,,\n",
+            encoding="utf-8",
+        )
+        _write_ws_csv(tmp_path)
+        cfg = _cfg(dry_run=False, conn_csv=str(two_row_csv))
+        cfg["mappings"]["workspace_csv"] = str(tmp_path / "workspace_mapping.csv")
+        state = _state(dataset_id_map={"ds-src-1": "ds-tgt-1", "ds-src-2": "ds-tgt-2"})
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+
+        with patch("fase3_migration.repoint_connections._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.repoint_connections._api_patch",
+                   return_value=mock_resp) as mocked:
+            run_connection_repoint(cfg, "ws-src", state)
+
+        assert mocked.call_count == 2
+
+
+# ---------------------------------------------------------------------------
+# TestNon2xxResponseRaisesApiError
+# ---------------------------------------------------------------------------
+
+class TestNon2xxResponseRaisesApiError:
+    """api_patch returning non-2xx status → ApiError raised."""
+
+    def test_400_response_raises_api_error(self, tmp_path):
+        conn_csv = _write_conn_csv(tmp_path)
+        _write_ws_csv(tmp_path)
+        cfg = _cfg(dry_run=False, conn_csv=conn_csv)
+        cfg["mappings"]["workspace_csv"] = str(tmp_path / "workspace_mapping.csv")
+        state = _state()
+
+        bad_resp = MagicMock()
+        bad_resp.status_code = 400
+        bad_resp.text = "Bad Request"
+
+        with patch("fase3_migration.repoint_connections._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.repoint_connections._api_patch", return_value=bad_resp):
+            with pytest.raises(ApiError, match="Repoint failed for dataset ds-src-1"):
+                run_connection_repoint(cfg, "ws-src", state)
+
+
+# ---------------------------------------------------------------------------
+# TestOnPremisesPayloadIncludesGatewayFields
+# ---------------------------------------------------------------------------
+
+class TestOnPremisesPayloadIncludesGatewayFields:
+    """When new_gateway_id is set, payload contains gatewayObjectId and datasourceObjectId."""
+
+    def test_on_prem_payload_has_gateway_and_datasource_ids(self, tmp_path):
+        on_prem_csv = tmp_path / "on_prem.csv"
+        on_prem_csv.write_text(
+            "dataset_id,workspace_id,datasource_type,old_server,old_database,"
+            "new_server,new_database,old_gateway_id,new_gateway_id,new_datasource_id\n"
+            "ds-src-1,ws-tgt,Sql,old-sql.example.com,OldDB,new-sql.example.com,NewDB,"
+            "old-gw-id,new-gw-id,new-ds-obj-id\n",
+            encoding="utf-8",
+        )
+        _write_ws_csv(tmp_path)
+        cfg = _cfg(dry_run=False, conn_csv=str(on_prem_csv))
+        cfg["mappings"]["workspace_csv"] = str(tmp_path / "workspace_mapping.csv")
+        state = _state()
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+
+        with patch("fase3_migration.repoint_connections._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.repoint_connections._api_patch",
+                   return_value=mock_resp) as mocked:
+            run_connection_repoint(cfg, "ws-src", state)
+
+        payload = mocked.call_args.kwargs["payload"]
+        detail = payload["updateDetails"][0]
+        assert detail.get("gatewayObjectId") == "new-gw-id"
+        assert detail.get("datasourceObjectId") == "new-ds-obj-id"
+
+
+# ---------------------------------------------------------------------------
+# TestEmptyDatasetIdMapNoPatches
+# ---------------------------------------------------------------------------
+
+class TestEmptyDatasetIdMapNoPatches:
+    """Empty dataset_id_map → api_patch never called, no error."""
+
+    def test_empty_map_no_api_patch(self, tmp_path):
+        conn_csv = _write_conn_csv(tmp_path)
+        cfg = _cfg(dry_run=False, conn_csv=conn_csv)
+        state = _state(dataset_id_map={})
+
+        with patch("fase3_migration.repoint_connections._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.repoint_connections._api_patch") as mocked:
+            run_connection_repoint(cfg, "ws-src", state)
+
+        mocked.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# TestConnectionRepointAudit
+# ---------------------------------------------------------------------------
+
+class TestConnectionRepointAudit:
+    """When audit param is provided, audit.log is called exactly once."""
+
+    def test_audit_log_called_when_audit_provided(self, tmp_path):
+        conn_csv = _write_conn_csv(tmp_path)
+        cfg = _cfg(dry_run=True, conn_csv=conn_csv)
+        state = _state()
+        mock_audit = MagicMock()
+
+        run_connection_repoint(cfg, "ws-src", state, audit=mock_audit)
+
+        mock_audit.log.assert_called_once()
