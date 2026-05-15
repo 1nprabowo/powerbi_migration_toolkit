@@ -5,7 +5,7 @@ import glob
 import logging
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ class AuditWriter:
             raise RuntimeError("AuditWriter is closed")
         self._writer.writerow(
             {
-                "timestamp": datetime.utcnow().isoformat() + "Z",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
                 "wave": self._wave,
                 "workspace_id": workspace_id,
                 "operation": operation,

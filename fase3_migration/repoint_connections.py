@@ -217,7 +217,7 @@ from src.utils.retry import api_patch as _api_patch
 _log_repoint = _logging.getLogger(__name__)
 
 
-def _resolve_target_ws(cfg: dict, workspace_id: str) -> str:
+def _resolve_target_workspace(cfg: dict, workspace_id: str) -> str:
     """Return target workspace ID from workspace_mapping.csv, or workspace_id if not found."""
     mapping_path = cfg.get("mappings", {}).get("workspace_csv", "mappings/workspace_mapping.csv")
     if not os.path.exists(mapping_path):
@@ -225,7 +225,9 @@ def _resolve_target_ws(cfg: dict, workspace_id: str) -> str:
     with open(mapping_path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             if row.get("source_workspace_id") == workspace_id:
-                return row["target_workspace_id"]
+                target = row.get("target_workspace_id", "").strip()
+                if target:
+                    return target
     return workspace_id
 
 
@@ -243,18 +245,9 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
     proceeds without triggering this gate. Consistent with all() on empty = True in the loop.
     audit: Optional AuditWriter; skips logging when None.
     """
-    if audit:
-        audit.log(
-            workspace_id=workspace_id,
-            operation="connection_repoint",
-            http_method="POST",
-            endpoint=f"/groups/{workspace_id}/datasets",
-            response_code=0,
-            result="stub",
-        )
     # FR23 self-enforcement gate (defense-in-depth — do NOT remove; orchestration loop is primary)
     gateway_map = state["workspaces"][workspace_id].get("gateway_map", {})
-    if any(v["status"] == "unmapped" for v in gateway_map.values()):
+    if any(v.get("status") == "unmapped" for v in gateway_map.values()):
         raise _ApiError(
             "Gateway remap incomplete — cannot repoint connections until all gateways are remapped"
         )
@@ -268,12 +261,27 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
 
     # Load CSV — index by source dataset_id for O(1) lookup
     with open(csv_path, newline="", encoding="utf-8") as f:
-        conn_rows = {row["dataset_id"]: row for row in csv.DictReader(f)}
+        _reader = csv.DictReader(f)
+        if not _reader.fieldnames or "dataset_id" not in _reader.fieldnames:
+            raise _ApiError(
+                f"Connection mapping CSV missing required 'dataset_id' column: {csv_path}"
+            )
+        conn_rows = {row["dataset_id"].strip(): row for row in _reader}
 
     dry_run = cfg.get("api", {}).get("dry_run", True)
     target_base_url = cfg["target"]["base_url"]
-    target_workspace_id = _resolve_target_ws(cfg, workspace_id)
+    target_workspace_id = _resolve_target_workspace(cfg, workspace_id)
     dataset_id_map = state["workspaces"][workspace_id].get("dataset_id_map", {})
+
+    if audit:
+        audit.log(
+            workspace_id=workspace_id,
+            operation="connection_repoint",
+            http_method="PATCH",
+            endpoint=f"/groups/{target_workspace_id}/datasets/*/Default.UpdateDatasources",
+            response_code=0,
+            result="stub",
+        )
 
     for src_ds_id, tgt_ds_id in dataset_id_map.items():
         row = conn_rows.get(src_ds_id)
@@ -283,8 +291,14 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
                 f" — add row to connection_mapping.csv"
             )
 
-        old_server = row.get("old_server", "")
-        new_server = row.get("new_server", "")
+        old_server = row.get("old_server", "").strip()
+        new_server = row.get("new_server", "").strip()
+
+        if not new_server:
+            raise _ApiError(
+                f"Connection mapping CSV row for dataset {src_ds_id} has blank 'new_server'"
+                f" — fill in the target server before repointing"
+            )
 
         if dry_run:
             _log_repoint.info(
@@ -324,8 +338,11 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
             url, headers=headers, cfg=cfg.get("api", {}), payload={"updateDetails": [update_detail]}
         )
         if resp.status_code not in (200, 202):
+            _log_repoint.debug(
+                "[repoint] API error response for dataset %s: %s", src_ds_id, resp.text
+            )
             raise _ApiError(
-                f"Repoint failed for dataset {src_ds_id} [{resp.status_code}]: {resp.text[:200]}"
+                f"Repoint failed for dataset {src_ds_id} [{resp.status_code}]"
             )
         _log_repoint.info(
             "[repoint] Repointed dataset %s: %s → %s", src_ds_id, old_server, new_server

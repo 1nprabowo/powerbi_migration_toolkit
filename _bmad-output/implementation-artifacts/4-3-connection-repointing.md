@@ -1,6 +1,6 @@
 # Story 4.3: Connection Repointing to Target Data Sources
 
-Status: review
+Status: done
 
 ## Story
 
@@ -71,6 +71,22 @@ so that refreshes run against the correct target environment rather than the sou
 - [x] Task 4: Run full regression suite
   - [x] 237 existing tests still pass (243/243 — 6 new tests added)
   - [x] All new tests pass
+
+### Review Findings
+
+- [ ] [Review][Patch] Audit stub fires before FR23 gate, has wrong http_method and wrong endpoint [repoint_connections.py:~228-238] — `audit.log()` executes unconditionally before the gateway gate and CSV gate; if either raises, a corrupt `result="stub"` record is already written. Additionally `http_method="POST"` is wrong (operation is PATCH), and `endpoint` uses the source `workspace_id` with an incomplete path instead of the target workspace and full UpdateDatasources path.
+- [ ] [Review][Patch] `v["status"]` unguarded in gateway gate → KeyError on malformed state [repoint_connections.py:~243] — `any(v["status"] == "unmapped" ...)` raises `KeyError` if any gateway entry is missing the `"status"` key. Use `v.get("status")`.
+- [ ] [Review][Patch] `row["target_workspace_id"]` unguarded in `_resolve_target_ws`; blank value not validated [repoint_connections.py:~219] — Direct dict access raises `KeyError` if column is absent from CSV header. A blank value silently builds a malformed URL `"/groups//datasets/..."`. Use `.get()` with fallback and validate non-empty before returning.
+- [ ] [Review][Patch] CSV `dataset_id` whitespace not stripped — silent lookup failure [repoint_connections.py:~258] — `conn_rows.get(src_ds_id)` returns `None` for rows with leading/trailing spaces around `dataset_id`, raising `ApiError("No target connection found...")` even when the row exists. Strip keys in the dict comprehension.
+- [ ] [Review][Patch] CSV missing `dataset_id` column header → unhandled `KeyError` [repoint_connections.py:~258] — A CSV with a missing or misnamed `dataset_id` column crashes the dict comprehension with an opaque `KeyError` and no diagnostic. Validate the header before building `conn_rows`.
+- [ ] [Review][Patch] Empty `new_server`/`new_database` sent to API without validation [repoint_connections.py:~279-292] — Blank CSV values are built into the UpdateDatasources payload and shipped to the API, which may accept them silently and leave the dataset pointing at an invalid connection. Guard with a non-empty check before constructing the payload.
+- [ ] [Review][Patch] `resp.text[:200]` leaks API response content in raised `ApiError` [repoint_connections.py:~316-319] — Power BI error responses can contain OAuth details, server traces, or connection strings. Including raw response text in exception messages is a sensitive data leak path. Log the full text at DEBUG and omit from the raised exception, or sanitise before inclusion.
+- [ ] [Review][Patch] Test class named `TestSuccessfulRepoint` deviates from spec-required `TestResuccessfulRepoint` [test_repoint_connections.py:~70] — AC6 explicitly names the class `TestResuccessfulRepoint`. Rename.
+- [ ] [Review][Patch] Helper named `_resolve_target_ws` deviates from spec-required `_resolve_target_workspace` [repoint_connections.py:~210] — AC4 states "uses the same `_resolve_target_workspace` helper pattern". Rename and update call site.
+- [ ] [Review][Patch] Test isolation: `workspace_csv` relative path in dry-run test may read the live repo file [test_repoint_connections.py:~110-117] — `test_no_patch_in_dry_run` uses `_cfg()` which defaults `workspace_csv` to `"mappings/workspace_mapping.csv"`. `os.path.exists()` resolves against cwd, which in local/CI runs resolves to the real mapping file. Override `workspace_csv` to `tmp_path` in this test.
+- [x] [Review][Defer] Partial repoint state after mid-loop network exception [repoint_connections.py:~300-319] — deferred, pre-existing — If `_api_patch` raises a network exception mid-loop, earlier repoints are not rolled back. Rollback/saga pattern is out of scope; future work to log partial completion index.
+- [x] [Review][Defer] Duplicate `dataset_id` rows in CSV silently dropped [repoint_connections.py:~258] — deferred, pre-existing — Last-write-wins during dict comprehension; earlier rows lost with no warning. Low real-world probability (operator-prepared CSV), but worth a future warning.
+- [x] [Review][Defer] `workspace_id` missing from `state["workspaces"]` → unhandled `KeyError` [repoint_connections.py:~243] — deferred, pre-existing — Orchestration loop populates state before calling this function; a missing key is a caller bug. Guard belongs in the orchestration layer.
 
 ## Dev Notes
 

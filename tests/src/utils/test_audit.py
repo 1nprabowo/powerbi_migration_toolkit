@@ -50,7 +50,7 @@ class TestAuditWriter:
         assert row["operation"] == "dataset_import"
         assert row["http_method"] == "POST"
         assert row["result"] == "OK"
-        assert row["timestamp"].endswith("Z")
+        assert row["timestamp"].endswith("+00:00")
 
     def test_flush_per_entry(self, tmp_path):
         path = tmp_path / "audit.csv"

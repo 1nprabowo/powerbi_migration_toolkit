@@ -73,10 +73,10 @@ def _write_ws_csv(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# TestSuccessfulRepoint
+# TestResuccessfulRepoint
 # ---------------------------------------------------------------------------
 
-class TestSuccessfulRepoint:
+class TestResuccessfulRepoint:
     """api_patch called with correct URL and payload in live mode."""
 
     def test_patch_called_with_correct_url_and_payload(self, tmp_path):
@@ -119,6 +119,7 @@ class TestDryRunGates:
         import logging
         conn_csv = _write_conn_csv(tmp_path)
         cfg = _cfg(dry_run=True, conn_csv=conn_csv)
+        cfg["mappings"]["workspace_csv"] = str(tmp_path / "workspace_mapping.csv")  # isolated — no live file
         state = _state()
 
         with patch("fase3_migration.repoint_connections._api_patch") as mock_patch, \
