@@ -38,9 +38,13 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
     """
     Migrate all dashboards (and their tiles) in workspace_id from source to target tenant.
 
+    Creates an empty target dashboard via Add Dashboard In Group, then clones each source
+    tile into it using Clone Tile In Group.  Tiles with a datasetId are rebound to the
+    corresponding target dataset via targetModelId.  Tiles without a datasetId (image,
+    web, text) are cloned as-is.
+
     Reads dataset_id_map from state for tile rebinding.
     Raises ApiError if a tile's source dataset has no entry in dataset_id_map.
-    Tiles without a datasetId (image tiles, web tiles) are cloned without rebind — no error.
     Does NOT call save_state() — the orchestration loop owns persistence.
 
     Args:
@@ -80,20 +84,22 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
         dashboard_name = dashboard.get("displayName", dashboard_id)
 
         if dry_run:
-            log.info("[DRY-RUN] Would clone dashboard %s", dashboard_id)
+            log.info(
+                "[DRY-RUN] Would create dashboard %s in workspace %s",
+                dashboard_name, target_workspace_id,
+            )
+            target_dashboard_id = None
         else:
-            api_post(
-                f"{target_url}/groups/{target_workspace_id}/dashboards/{dashboard_id}/Clone",
+            response = api_post(
+                f"{target_url}/groups/{target_workspace_id}/dashboards",
                 headers=tgt_headers,
                 cfg=cfg["api"],
-                payload={
-                    "name": dashboard_name,
-                    "targetWorkspaceId": target_workspace_id,
-                },
+                payload={"name": dashboard_name},
             )
-            log.info("[migrate] Dashboard %s cloned", dashboard_id)
+            target_dashboard_id = response["id"]
+            log.info("[migrate] Dashboard %s created as %s", dashboard_id, target_dashboard_id)
 
-        # Fetch tiles for this dashboard and rebind those with a datasetId
+        # Fetch tiles for this source dashboard
         tiles_data = api_get(
             f"{source_url}/groups/{workspace_id}/dashboards/{dashboard_id}/tiles",
             headers=src_headers,
@@ -105,25 +111,48 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
             tile_id = tile["id"]
             source_dataset_id = tile.get("datasetId")
 
-            # Tiles without datasetId (image, web, text) — clone without rebind
-            if not source_dataset_id:
-                continue
+            if source_dataset_id:
+                # Raise if source dataset not in map — no silent skip
+                if source_dataset_id not in dataset_id_map:
+                    raise ApiError(
+                        f"No target dataset ID found for source dataset {source_dataset_id}"
+                        " — dataset migration may have failed"
+                    )
+                target_dataset_id = dataset_id_map[source_dataset_id]
 
-            # Raise if source dataset not in map — no silent skip
-            if source_dataset_id not in dataset_id_map:
-                raise ApiError(
-                    f"No target dataset ID found for source dataset {source_dataset_id}"
-                    " — dataset migration may have failed"
-                )
-            target_dataset_id = dataset_id_map[source_dataset_id]
-
-            if dry_run:
-                log.info(
-                    "[DRY-RUN] Would rebind tile %s to dataset %s",
-                    tile_id, target_dataset_id,
-                )
+                if dry_run:
+                    log.info(
+                        "[DRY-RUN] Would clone tile %s rebound to dataset %s",
+                        tile_id, target_dataset_id,
+                    )
+                else:
+                    api_post(
+                        f"{source_url}/groups/{workspace_id}/dashboards/{dashboard_id}/tiles/{tile_id}/Clone",
+                        headers=src_headers,
+                        cfg=cfg["api"],
+                        payload={
+                            "targetDashboardId": target_dashboard_id,
+                            "targetWorkspaceId": target_workspace_id,
+                            "targetModelId": target_dataset_id,
+                        },
+                    )
+                    log.info(
+                        "[migrate] Tile %s cloned and rebound to dataset %s",
+                        tile_id, target_dataset_id,
+                    )
             else:
-                log.info(
-                    "[migrate] Tile %s dataset mapping validated — target: %s", tile_id, target_dataset_id
-                )
+                # Image/web/text tile — clone without dataset rebind
+                if dry_run:
+                    log.info("[DRY-RUN] Would clone tile %s (no dataset binding)", tile_id)
+                else:
+                    api_post(
+                        f"{source_url}/groups/{workspace_id}/dashboards/{dashboard_id}/tiles/{tile_id}/Clone",
+                        headers=src_headers,
+                        cfg=cfg["api"],
+                        payload={
+                            "targetDashboardId": target_dashboard_id,
+                            "targetWorkspaceId": target_workspace_id,
+                        },
+                    )
+                    log.info("[migrate] Tile %s cloned (no dataset binding)", tile_id)
 

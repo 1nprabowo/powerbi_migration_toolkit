@@ -87,3 +87,9 @@ development_status:
   6-3-timestamped-audit-log-excel-output-files: done
   6-4-handoff-pack-cold-handoff-ready-deliverable: done
   epic-6-retrospective: optional
+
+  # Epic 3 (addendum): Dashboard Tile Datasource Rebind
+  # Unplanned story created 2026-05-15 after pre-story API research confirmed
+  # PATCH tile endpoint does not exist — refactor required (create empty dashboard
+  # + Clone Tile In Group with targetModelId).
+  3-5-dashboard-tile-datasource-rebind: done

@@ -15,6 +15,8 @@ from src.exceptions import ApiError
 
 _HEADERS = {"Authorization": "Bearer fake-token"}
 
+_CREATE_DASHBOARD_RESPONSE = {"id": "dash-tgt-1", "displayName": "SalesDashboard"}
+
 
 def _cfg(dry_run=False):
     return {
@@ -63,12 +65,20 @@ _TILES_MIXED = {
 }
 
 
+def _post_side_effect(url, headers, cfg, payload=None):
+    """Default api_post side_effect: returns create-dashboard response for dashboard
+    creation calls; returns empty dict for tile clone calls."""
+    if "/tiles/" in url:
+        return {}
+    return _CREATE_DASHBOARD_RESPONSE
+
+
 # ---------------------------------------------------------------------------
 # TestRunDashboardMigrationHappyPath
 # ---------------------------------------------------------------------------
 
 class TestRunDashboardMigrationHappyPath:
-    """Dashboard cloned; tiles with datasetId looked up from map."""
+    """Empty target dashboard created; tiles cloned with targetModelId from dataset_id_map."""
 
     def _run(self, cfg, state, tiles_response=None):
         tiles = tiles_response or _TILES_WITH_DATASET
@@ -80,23 +90,39 @@ class TestRunDashboardMigrationHappyPath:
 
         with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
              patch("fase3_migration.migrate_dashboards.api_get", side_effect=_api_get_side), \
-             patch("fase3_migration.migrate_dashboards.api_post") as mpost, \
+             patch("fase3_migration.migrate_dashboards.api_post",
+                   side_effect=_post_side_effect) as mpost, \
              patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
             md.run_dashboard_migration(cfg, "ws-src", state)
         return mpost
 
-    def test_dashboard_clone_post_called(self):
-        """api_post called with the dashboard clone URL."""
+    def test_dashboard_create_post_called(self):
+        """First api_post hits POST .../dashboards (Add Dashboard), not .../Clone."""
         mpost = self._run(_cfg(), _state())
-        mpost.assert_called_once()
-        url = mpost.call_args.args[0]
-        assert "/dashboards/dash-1/Clone" in url
+        first_url = mpost.call_args_list[0].args[0]
+        assert first_url.endswith("/dashboards")
+        assert "Clone" not in first_url
 
-    def test_clone_payload_contains_dashboard_name(self):
-        """Clone payload contains correct display name."""
+    def test_create_payload_contains_dashboard_name(self):
+        """Create-dashboard payload contains the correct display name."""
         mpost = self._run(_cfg(), _state())
-        payload = mpost.call_args.kwargs["payload"]
+        payload = mpost.call_args_list[0].kwargs["payload"]
         assert payload["name"] == "SalesDashboard"
+
+    def test_tile_clone_post_called_with_target_model_id(self):
+        """Second api_post hits .../tiles/tile-1/Clone with targetModelId set."""
+        mpost = self._run(_cfg(), _state())
+        assert mpost.call_count == 2
+        tile_url = mpost.call_args_list[1].args[0]
+        assert "/tiles/tile-1/Clone" in tile_url
+        tile_payload = mpost.call_args_list[1].kwargs["payload"]
+        assert tile_payload["targetModelId"] == "ds-tgt-1"
+
+    def test_tile_clone_payload_has_target_dashboard_id(self):
+        """Tile clone payload references the target dashboard ID from create response."""
+        mpost = self._run(_cfg(), _state())
+        tile_payload = mpost.call_args_list[1].kwargs["payload"]
+        assert tile_payload["targetDashboardId"] == "dash-tgt-1"
 
 
 # ---------------------------------------------------------------------------
@@ -104,10 +130,10 @@ class TestRunDashboardMigrationHappyPath:
 # ---------------------------------------------------------------------------
 
 class TestRunDashboardMigrationTileNoDataset:
-    """Tiles without datasetId (image, web tiles) are processed without error."""
+    """Tiles without datasetId (image, web tiles) are cloned without targetModelId."""
 
-    def test_no_dataset_tile_no_exception(self):
-        """Image/web tile with datasetId=None does not raise."""
+    def test_no_dataset_tile_cloned_without_model_id(self):
+        """Image/web tile with datasetId=None is cloned without targetModelId key."""
         cfg = _cfg()
         state = _state(dataset_id_map={})  # empty map — would fail if tile were looked up
 
@@ -118,10 +144,31 @@ class TestRunDashboardMigrationTileNoDataset:
 
         with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
              patch("fase3_migration.migrate_dashboards.api_get", side_effect=_api_get_side), \
-             patch("fase3_migration.migrate_dashboards.api_post"), \
+             patch("fase3_migration.migrate_dashboards.api_post",
+                   side_effect=_post_side_effect) as mpost, \
              patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
+            md.run_dashboard_migration(cfg, "ws-src", state)
 
-            # Should not raise even though dataset_id_map is empty
+        # Two calls: create dashboard + clone tile
+        assert mpost.call_count == 2
+        tile_payload = mpost.call_args_list[1].kwargs["payload"]
+        assert "targetModelId" not in tile_payload
+
+    def test_no_dataset_tile_no_exception(self):
+        """Image/web tile with datasetId=None does not raise, even with empty map."""
+        cfg = _cfg()
+        state = _state(dataset_id_map={})
+
+        def _api_get_side(url, headers, cfg):
+            if "/dashboards" in url and "/tiles" not in url:
+                return _DASHBOARDS_RESPONSE
+            return _TILES_NO_DATASET
+
+        with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
+             patch("fase3_migration.migrate_dashboards.api_get", side_effect=_api_get_side), \
+             patch("fase3_migration.migrate_dashboards.api_post",
+                   side_effect=_post_side_effect), \
+             patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
             md.run_dashboard_migration(cfg, "ws-src", state)
 
 
@@ -130,7 +177,7 @@ class TestRunDashboardMigrationTileNoDataset:
 # ---------------------------------------------------------------------------
 
 class TestRunDashboardMigrationMissingDatasetId:
-    """Tile's source dataset not in dataset_id_map → ApiError raised, not skipped."""
+    """Tile's source dataset not in dataset_id_map → ApiError raised before Clone call."""
 
     def test_missing_tile_dataset_raises_api_error(self):
         cfg = _cfg()
@@ -143,7 +190,8 @@ class TestRunDashboardMigrationMissingDatasetId:
 
         with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
              patch("fase3_migration.migrate_dashboards.api_get", side_effect=_api_get_side), \
-             patch("fase3_migration.migrate_dashboards.api_post"), \
+             patch("fase3_migration.migrate_dashboards.api_post",
+                   side_effect=_post_side_effect), \
              patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
 
             with pytest.raises(ApiError, match="No target dataset ID found for source dataset ds-src-1"):
@@ -155,7 +203,7 @@ class TestRunDashboardMigrationMissingDatasetId:
 # ---------------------------------------------------------------------------
 
 class TestRunDashboardMigrationDryRun:
-    """dry_run=True → no api_post calls, no exception."""
+    """dry_run=True → no api_post calls at all, no exception."""
 
     def test_no_post_calls_in_dry_run(self):
         cfg = _cfg(dry_run=True)
@@ -181,7 +229,7 @@ class TestRunDashboardMigrationDryRun:
 # ---------------------------------------------------------------------------
 
 class TestRunDashboardMigrationMultipleDashboards:
-    """Two dashboards in the same workspace — each gets a separate Clone POST call."""
+    """Two dashboards in the same workspace — each gets its own create + tile-clone calls."""
 
     _TWO_DASHBOARDS = {
         "value": [
@@ -195,33 +243,42 @@ class TestRunDashboardMigrationMultipleDashboards:
             return {"value": []}
         return self._TWO_DASHBOARDS
 
+    def _post_side(self, url, headers, cfg, payload=None):
+        """Returns a unique target ID per dashboard creation call."""
+        if "/tiles/" in url:
+            return {}
+        name = (payload or {}).get("name", "unknown")
+        return {"id": f"dash-tgt-{name}", "displayName": name}
+
     def test_api_post_called_once_per_dashboard(self):
-        """api_post called N times for N dashboards."""
+        """api_post called N times for N dashboards (one create each, no tiles)."""
         cfg = _cfg()
         state = _state()
 
         with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
              patch("fase3_migration.migrate_dashboards.api_get", side_effect=self._api_get_side), \
-             patch("fase3_migration.migrate_dashboards.api_post") as mpost, \
+             patch("fase3_migration.migrate_dashboards.api_post",
+                   side_effect=self._post_side) as mpost, \
              patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
             md.run_dashboard_migration(cfg, "ws-src", state)
 
         assert mpost.call_count == 2
 
-    def test_each_clone_url_contains_correct_dashboard_id(self):
-        """Each api_post URL references its own dashboard ID in the Clone path."""
+    def test_each_create_url_hits_dashboards_endpoint(self):
+        """Each api_post URL targets the Add Dashboard endpoint (not a Clone path)."""
         cfg = _cfg()
         state = _state()
 
         with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
              patch("fase3_migration.migrate_dashboards.api_get", side_effect=self._api_get_side), \
-             patch("fase3_migration.migrate_dashboards.api_post") as mpost, \
+             patch("fase3_migration.migrate_dashboards.api_post",
+                   side_effect=self._post_side) as mpost, \
              patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
             md.run_dashboard_migration(cfg, "ws-src", state)
 
         urls = [c.args[0] for c in mpost.call_args_list]
-        assert any("/dash-1/Clone" in u for u in urls)
-        assert any("/dash-2/Clone" in u for u in urls)
+        assert all(u.endswith("/dashboards") for u in urls)
+        assert all("Clone" not in u for u in urls)
 
 
 # ---------------------------------------------------------------------------
@@ -229,12 +286,20 @@ class TestRunDashboardMigrationMultipleDashboards:
 # ---------------------------------------------------------------------------
 
 class TestRunDashboardMigrationMixedTiles:
-    """Dashboard with bound + unbound tiles — only bound tile is looked up; no error."""
+    """Dashboard with bound + unbound tiles — bound tile rebinds, image tile clones without."""
 
-    def test_bound_tile_validated_image_tile_skipped(self):
-        """No exception when dataset_id_map has entry for bound tile; image tile ignored."""
+    def test_bound_tile_has_target_model_id_image_tile_does_not(self):
+        """Bound tile clone includes targetModelId; image tile clone does not."""
         cfg = _cfg()
         state = _state()  # has ds-src-1 → ds-tgt-1
+
+        call_payloads = []
+
+        def _post_side(url, headers, cfg, payload=None):
+            call_payloads.append((url, payload))
+            if "/tiles/" in url:
+                return {}
+            return _CREATE_DASHBOARD_RESPONSE
 
         def _api_get_side(url, headers, cfg):
             if "/tiles" in url:
@@ -243,9 +308,21 @@ class TestRunDashboardMigrationMixedTiles:
 
         with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
              patch("fase3_migration.migrate_dashboards.api_get", side_effect=_api_get_side), \
-             patch("fase3_migration.migrate_dashboards.api_post"), \
+             patch("fase3_migration.migrate_dashboards.api_post", side_effect=_post_side), \
              patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
             md.run_dashboard_migration(cfg, "ws-src", state)
+
+        tile_calls = [(u, p) for u, p in call_payloads if "/tiles/" in u]
+        assert len(tile_calls) == 2
+
+        bound_payloads = [p for u, p in tile_calls if "tile-1" in u]
+        unbound_payloads = [p for u, p in tile_calls if "tile-img" in u]
+
+        assert len(bound_payloads) == 1
+        assert bound_payloads[0]["targetModelId"] == "ds-tgt-1"
+
+        assert len(unbound_payloads) == 1
+        assert "targetModelId" not in unbound_payloads[0]
 
 
 # ---------------------------------------------------------------------------
@@ -297,19 +374,21 @@ class TestRunDashboardMigrationWorkspaceMapping:
         assert "/groups/ws-src/" not in url
 
     def test_clone_payload_target_workspace_id_matches_mapping(self):
-        """Clone payload['targetWorkspaceId'] == resolved target workspace ID."""
+        """Create-dashboard URL (not payload) embeds the resolved target workspace ID."""
         cfg = _cfg()
         state = _state()
 
         with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
              patch("fase3_migration.migrate_dashboards.api_get", side_effect=self._api_get_side), \
              patch("fase3_migration.migrate_dashboards._resolve_target_workspace", return_value="ws-tgt"), \
-             patch("fase3_migration.migrate_dashboards.api_post") as mpost, \
+             patch("fase3_migration.migrate_dashboards.api_post",
+                   side_effect=_post_side_effect) as mpost, \
              patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
             md.run_dashboard_migration(cfg, "ws-src", state)
 
-        payload = mpost.call_args.kwargs["payload"]
-        assert payload["targetWorkspaceId"] == "ws-tgt"
+        # In the new approach target workspace is in the URL, not the create-dashboard payload
+        url = mpost.call_args_list[0].args[0]
+        assert "/groups/ws-tgt/dashboards" in url
 
 
 # ---------------------------------------------------------------------------
