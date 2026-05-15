@@ -98,4 +98,4 @@ development_status:
   # Stabilization story created 2026-05-15 after project retrospective.
   # Bundles dashboard orphan recovery via checkpoint state, connection repoint
   # resume safety, and gateway remap audit logging parity.
-  4-4-resume-safe-partial-failure-recovery: review
+  4-4-resume-safe-partial-failure-recovery: done

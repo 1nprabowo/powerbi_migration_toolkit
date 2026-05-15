@@ -1,6 +1,6 @@
 # Story 4.4: Resume-Safe Partial Failure Recovery
 
-Status: review
+Status: done
 
 ## Context
 
