@@ -1,6 +1,6 @@
 # Story 5.1: Workspace Access Assignment Migration
 
-Status: review
+Status: done
 
 ## Story
 
@@ -80,6 +80,19 @@ so that the right users have the right access in the target environment without 
 - [x] Task 4: Run full regression suite
   - [x] 243 existing tests still pass (249/249 — 6 new tests added)
   - [x] All new tests pass
+
+### Review Findings
+
+- [ ] [Review][Patch] `row["target_workspace_id"]` unguarded in `_resolve_target_ws_access` — blank value not validated [assign_access.py:~209] — Direct bracket access raises `KeyError` if column absent; a blank value silently produces an empty target ID used in all subsequent filtering. Use `.get()` and validate non-empty before returning.
+- [ ] [Review][Patch] `row["group_object_id"]` and `row["role"]` unguarded — `KeyError` mid-loop aborts run [assign_access.py:~265-267] — Missing CSV columns raise an opaque `KeyError` that aborts the entire workspace with no diagnostic. Validate required columns on load.
+- [ ] [Review][Patch] HTTP 400 conflated with 404 as "group not found" — masks payload bugs [assign_access.py:~295] — A 400 can indicate a malformed request (wrong `principalType`, bad payload schema). Silently treating it as "not found" hides payload construction bugs and writes misleading skipped CSV entries. Separate the two status codes; log 400 as a warning with a distinct message.
+- [ ] [Review][Patch] Audit stub fires before CSV gate with wrong outcome values — never updated [assign_access.py:~215-228] — `audit.log(response_code=0, result="stub")` fires unconditionally at entry before any work. If `FileNotFoundError` is raised, a ghost stub entry is written. Actual success/skip/failure outcome is never recorded. Move audit call after gates, or remove and let the orchestrator handle audit.
+- [ ] [Review][Patch] `skipped[0].keys()` as CSV fieldnames is fragile [assign_access.py:~315] — Key order depends on insertion order; future changes silently reorder or drop columns. Use a hardcoded fieldnames list.
+- [ ] [Review][Patch] `TestSkippedGroupLogAndCsv` only tests 404, not 400 — AC3 half-uncovered [test_assign_access.py:~65] — AC3 explicitly names `status_code in (400, 404)`. Add a second parametrized case for HTTP 400.
+- [ ] [Review][Patch] No test for non-400/404 `HTTPError` being re-raised [test_assign_access.py] — The `else: raise` branch has zero coverage. Add a test injecting a 500 `HTTPError` and assert it propagates.
+- [x] [Review][Defer] `_get_headers` called per-row inside loop — token fetched O(n) times [assign_access.py:~276] — deferred, pre-existing — Acquire token once before loop. Minor perf issue, no correctness impact; pattern matches rest of codebase.
+- [x] [Review][Defer] `datetime.now()` timezone-naive in skipped CSV filename [assign_access.py:~310] — deferred, pre-existing — Same issue as audit.py (already fixed there). Apply same fix here in a follow-up.
+- [x] [Review][Defer] Silent fallback when `workspace_mapping.csv` absent produces no-op with no error [assign_access.py:~202] — deferred, pre-existing — Matches pattern in `_resolve_target_workspace` and `_resolve_target_ws_access` across all migration steps. Addressed holistically if ever changed.
 
 ## Dev Notes
 

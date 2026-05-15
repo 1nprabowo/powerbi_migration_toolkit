@@ -1,6 +1,6 @@
 # Story 5.2: RLS DAX Audit — Email-Based Rule Detection
 
-Status: review
+Status: done
 
 ## Story
 
@@ -429,3 +429,39 @@ Claude Sonnet 4.6
 - `fase1_discovery/validators/check_rls.py` — stub replaced with full implementation
 - `tests/fase1_discovery/test_validators.py` — class renamed, 2 tests rewritten, 4 tests updated
 - `tests/fase1_discovery/test_check_rls.py` — new test file (5 tests)
+
+---
+
+## Code Review Findings (2026-05-15)
+
+### Patched
+
+1. **Timezone-naive timestamp in `generate_rls_remediation_csv`** [check_rls.py:~158] —
+   `datetime.now()` → `datetime.now(timezone.utc)`; added `timezone` to import. Consistent with
+   the same fix applied in `audit.py` and `assign_access.py`.
+
+2. **`tablePermissions: null` → `TypeError`** [check_rls.py:~88] —
+   `role.get("tablePermissions", [])` returns `None` when the key is explicitly `null` in the API
+   response, causing `TypeError: 'NoneType' object is not iterable`. Fixed with `role.get("tablePermissions") or []`.
+
+3. **`filterExpression: null` → `TypeError`** [check_rls.py:~89] —
+   Same pattern: `perm.get("filterExpression", "")` returns `None` if the value is explicit null.
+   `EMAIL_PATTERN.search(None)` raises `TypeError`. Fixed with `perm.get("filterExpression") or ""`.
+
+4. **Silent empty scan on unknown wave name** [check_rls.py:~35] —
+   `_collect_workspace_ids` returned `[]` with no diagnostic when `wave_name` is set but absent
+   from `cfg["waves"]`, causing the audit to silently report "no violations" on a misconfigured run.
+   Added `log.warning("RLS audit: unknown wave %r — no workspaces to scan", wave_name)`.
+
+### Deferred
+
+- **Double API scan** — `check_rls_roles` and `generate_rls_remediation_csv` each invoke
+  `_scan_rls_violations` independently, doubling all API calls when both run in the same pipeline
+  pass. Caching/memoisation would require refactoring the call graph; deferred.
+- **Duplicate workspace IDs in wave-scoped path** — `dict.fromkeys` dedup is applied only in the
+  all-waves else-branch; the wave-scoped path skips it. Operator-prepared configs make duplicates
+  unlikely. Deferred.
+
+### Regression
+
+316 / 316 passed, 0 warnings after all patches.

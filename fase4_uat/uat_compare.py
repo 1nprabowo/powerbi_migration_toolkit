@@ -71,7 +71,7 @@ def _fetch_last_refresh(
         )
         value = data.get("value", [])
         if value:
-            return value[0].get("endTime", "UNKNOWN")
+            return value[0].get("endTime") or "UNKNOWN"
         return "UNKNOWN"
     except Exception:
         log.debug("last refresh unavailable for dataset %s", dataset_id)
@@ -153,7 +153,10 @@ def run_uat(
 
     rows = []
     for dataset in ds_data.get("value", []):
-        ds_id = dataset["id"]
+        ds_id = dataset.get("id")
+        if not ds_id:
+            log.warning("UAT: dataset with missing id in workspace %s, skipping", workspace_id)
+            continue
         ds_name = dataset.get("name", ds_id)
 
         # --- diagnostics common to all rows ---

@@ -89,7 +89,7 @@ class TestSuccessfulAssignment:
 # ---------------------------------------------------------------------------
 
 class TestSkippedGroupLogAndCsv:
-    """HTTP 404 → log.warning emitted and skipped CSV written."""
+    """HTTP 404 and HTTP 400 → log.warning emitted and skipped CSV written."""
 
     def test_404_logs_warning_and_writes_skipped_csv(self, tmp_path, caplog):
         import logging
@@ -121,6 +121,33 @@ class TestSkippedGroupLogAndCsv:
         assert len(rows) == 1
         assert rows[0]["group_object_id"] == "grp-obj-1"
         assert "404" in rows[0]["reason"]
+
+    def test_400_logs_warning_and_writes_skipped_csv(self, tmp_path, caplog):
+        import logging
+        _write_user_csv(tmp_path)
+        _write_ws_csv(tmp_path)
+        cfg = _cfg(tmp_path, dry_run=False)
+
+        mock_exc = requests.HTTPError(response=MagicMock(status_code=400))
+
+        with patch("fase3_migration.assign_access._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.assign_access._api_post", side_effect=mock_exc), \
+             caplog.at_level(logging.WARNING, logger="fase3_migration.assign_access"):
+            run_access_assignment(cfg, "ws-src")
+
+        assert any("SG-PBI-Admin" in r.message for r in caplog.records)
+
+        skipped_files = [
+            f for f in os.listdir(tmp_path)
+            if f.startswith("access_skipped_ws-src_")
+        ]
+        assert len(skipped_files) == 1
+
+        with open(os.path.join(tmp_path, skipped_files[0]), newline="") as f:
+            rows = list(csv.DictReader(f))
+        assert len(rows) == 1
+        assert "400" in rows[0]["reason"]
 
 
 # ---------------------------------------------------------------------------
@@ -201,3 +228,24 @@ class TestNoRowsForWorkspace:
             run_access_assignment(cfg, "ws-src")
 
         mock_post.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# TestNon404HttpErrorReraises
+# ---------------------------------------------------------------------------
+
+class TestNon404HttpErrorReraises:
+    """Non-400/404 HTTPError (e.g. 500) is re-raised — else:raise covered."""
+
+    def test_500_http_error_propagates(self, tmp_path):
+        _write_user_csv(tmp_path)
+        _write_ws_csv(tmp_path)
+        cfg = _cfg(tmp_path, dry_run=False)
+
+        mock_exc = requests.HTTPError(response=MagicMock(status_code=500))
+
+        with patch("fase3_migration.assign_access._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.assign_access._api_post", side_effect=mock_exc):
+            with pytest.raises(requests.HTTPError):
+                run_access_assignment(cfg, "ws-src")

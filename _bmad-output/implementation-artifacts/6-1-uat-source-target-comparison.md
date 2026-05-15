@@ -1,6 +1,6 @@
 # Story 6.1: UAT Source/Target State Comparison with Configurable Tolerance
 
-Status: review
+Status: done
 
 ## Story
 
@@ -167,3 +167,33 @@ with patch("fase4_uat.uat_compare.api_get", ...), \
 - `fase4_uat/uat_compare.py` — full rewrite (brownfield replaced)
 - `tests/fase4_uat/__init__.py` — created if missing
 - `tests/fase4_uat/test_uat_compare.py` — new test file (7 tests)
+
+---
+
+## Code Review Findings (2026-05-15)
+
+### Patched
+
+1. **`dataset["id"]` unguarded `KeyError`** [uat_compare.py:~84] —
+   Bare `dataset["id"]` raises `KeyError` and aborts the entire loop when the Power BI API returns
+   a dataset object without an `"id"` field. Fixed with `.get("id")` + `log.warning` + `continue`,
+   matching the defensive pattern in `check_rls.py`.
+
+2. **`endTime: null` → `_fetch_last_refresh` returns `None`** [uat_compare.py:~35] —
+   `value[0].get("endTime", "UNKNOWN")` returns `None` when `endTime` is explicitly `null` in the
+   API response. Downstream consumers that check `== "UNKNOWN"` silently miss the null case.
+   Fixed with `value[0].get("endTime") or "UNKNOWN"`.
+
+### Deferred
+
+- **Silent double-zero false PASS** [uat_compare.py:~13,~113] — When both `_fetch_row_count`
+  calls fail and return `0`, `src_val == tgt_val == 0 → "PASS"`, hiding a total outage. This is
+  spec-prescribed behavior (AC5 mandates `return 0` on exception). Requires a spec-level change
+  to introduce a `"FAIL (FETCH_ERROR)"` result string.
+- **CSV re-read per dataset in `_lookup_connection_env`** [uat_compare.py:~44] —
+  Opens and scans the full CSV for every dataset in the loop (O(N×M) disk I/O). Pre-loading into
+  a dict before the loop would be more efficient. Deferred as performance-only.
+
+### Regression
+
+316 / 316 passed, 0 warnings after all patches.

@@ -75,14 +75,14 @@ development_status:
 
   # Epic 5: Access Assignment & RLS Integrity
   epic-5: in-progress
-  5-1-workspace-access-assignment-migration: review
-  5-2-rls-dax-audit-email-based-rule-detection: review
+  5-1-workspace-access-assignment-migration: done
+  5-2-rls-dax-audit-email-based-rule-detection: done
   5-3-rls-remediation-recommendations: done
   epic-5-retrospective: optional
 
   # Epic 6: UAT Verification, Audit Logging & Handoff Pack
   epic-6: backlog
-  6-1-uat-source-target-state-comparison-with-configurable-tolerance: review
+  6-1-uat-source-target-state-comparison-with-configurable-tolerance: done
   6-2-discrepancy-root-cause-diagnostics: review
   6-3-timestamped-audit-log-excel-output-files: review
   6-4-handoff-pack-cold-handoff-ready-deliverable: review

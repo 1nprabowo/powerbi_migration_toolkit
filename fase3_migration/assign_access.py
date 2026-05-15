@@ -178,6 +178,9 @@ from src.utils.retry import api_post as _api_post
 _log_access = _logging.getLogger(__name__)
 
 
+_SKIPPED_CSV_FIELDNAMES = ["target_workspace_id", "group_object_id", "group_display_name", "role", "reason"]
+
+
 def _resolve_target_ws_access(cfg: dict, workspace_id: str) -> str:
     """Return target workspace ID from workspace_mapping.csv, or workspace_id if not found."""
     mapping_path = cfg.get("mappings", {}).get("workspace_csv", "mappings/workspace_mapping.csv")
@@ -186,7 +189,9 @@ def _resolve_target_ws_access(cfg: dict, workspace_id: str) -> str:
     with open(mapping_path, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             if row.get("source_workspace_id") == workspace_id:
-                return row["target_workspace_id"]
+                target = row.get("target_workspace_id", "").strip()
+                if target:
+                    return target
     return workspace_id
 
 
@@ -199,21 +204,19 @@ def run_access_assignment(cfg: dict, workspace_id: str, audit=None) -> None:
     Dry-run: logs [DRY-RUN] lines, skips api_post calls.
     audit: Optional AuditWriter; skips logging when None.
     """
-    if audit:
-        audit.log(
-            workspace_id=workspace_id,
-            operation="access_assignment",
-            http_method="POST",
-            endpoint=f"/groups/{workspace_id}/users",
-            response_code=0,
-            result="stub",
-        )
     csv_path = cfg.get("mappings", {}).get("user_access_csv", "mappings/user_access_matrix.csv")
     if not os.path.exists(csv_path):
         raise FileNotFoundError(f"User access matrix not found: {csv_path}")
 
     with open(csv_path, newline="", encoding="utf-8") as f:
-        all_rows = list(csv.DictReader(f))
+        reader = csv.DictReader(f)
+        all_rows = list(reader)
+        missing = [c for c in ("target_workspace_id", "group_object_id", "group_display_name", "role")
+                   if reader.fieldnames is None or c not in reader.fieldnames]
+        if missing:
+            raise FileNotFoundError(
+                f"User access matrix CSV missing required column(s): {missing} — check {csv_path}"
+            )
 
     target_workspace_id = _resolve_target_ws_access(cfg, workspace_id)
     rows = [r for r in all_rows if r.get("target_workspace_id") == target_workspace_id]
@@ -229,6 +232,16 @@ def run_access_assignment(cfg: dict, workspace_id: str, audit=None) -> None:
     target_base_url = cfg["target"]["base_url"]
     output_dir = cfg.get("project", {}).get("output_dir", "output")
     skipped = []
+
+    if audit:
+        audit.log(
+            workspace_id=workspace_id,
+            operation="access_assignment",
+            http_method="POST",
+            endpoint=f"/groups/{target_workspace_id}/users",
+            response_code=0,
+            result="stub",
+        )
 
     for row in rows:
         group_id = row["group_object_id"]
@@ -258,7 +271,7 @@ def run_access_assignment(cfg: dict, workspace_id: str, audit=None) -> None:
             )
         except _requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else None
-            if status in (400, 404):
+            if status == 404:
                 _log_access.warning(
                     "Group %s not found in target tenant — skipped", group_name
                 )
@@ -269,6 +282,18 @@ def run_access_assignment(cfg: dict, workspace_id: str, audit=None) -> None:
                     "role": role,
                     "reason": f"HTTP {status} — group not found in target tenant",
                 })
+            elif status == 400:
+                _log_access.warning(
+                    "Bad request assigning group %s (HTTP 400) — check payload or principalType",
+                    group_name,
+                )
+                skipped.append({
+                    "target_workspace_id": target_workspace_id,
+                    "group_object_id": group_id,
+                    "group_display_name": group_name,
+                    "role": role,
+                    "reason": "HTTP 400 — bad request; verify group_object_id and role are correct",
+                })
             else:
                 raise
 
@@ -278,7 +303,7 @@ def run_access_assignment(cfg: dict, workspace_id: str, audit=None) -> None:
         os.makedirs(output_dir, exist_ok=True)
         skip_path = os.path.join(output_dir, f"access_skipped_{workspace_id}_{ts}.csv")
         with open(skip_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=skipped[0].keys())
+            writer = csv.DictWriter(f, fieldnames=_SKIPPED_CSV_FIELDNAMES)
             writer.writeheader()
             writer.writerows(skipped)
         _log_access.warning(

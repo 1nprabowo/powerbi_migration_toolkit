@@ -8,7 +8,7 @@ Email addresses are NEVER logged at any level (NFR5).
 import csv
 import re
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fase1_discovery.validators import ValidationResult
@@ -33,6 +33,7 @@ def _collect_workspace_ids(cfg: dict) -> list:
     if wave_name:
         wave_cfg = waves.get(wave_name)
         if wave_cfg is None:
+            log.warning("RLS audit: unknown wave %r — no workspaces to scan", wave_name)
             return []
         return list(wave_cfg.get("workspace_ids", []))
     # --validate-only without --wave: union of all waves
@@ -84,8 +85,8 @@ def _scan_rls_violations(cfg: dict) -> list:
 
             for role in roles:
                 role_name = role.get("name", "")
-                for perm in role.get("tablePermissions", []):
-                    expr = perm.get("filterExpression", "")
+                for perm in role.get("tablePermissions") or []:
+                    expr = perm.get("filterExpression") or ""
                     if EMAIL_PATTERN.search(expr):
                         # NFR5: do NOT log expr or the matched email
                         violations.append({
@@ -147,7 +148,7 @@ def generate_rls_remediation_csv(cfg: dict, output_dir: str = "output") -> "tupl
     if not violations:
         return None, {}
 
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     out_path = Path(output_dir) / f"rls_remediation_{ts}.csv"
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
