@@ -273,7 +273,15 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
             raise _ApiError(
                 f"Connection mapping CSV missing required 'dataset_id' column: {csv_path}"
             )
-        conn_rows = {row["dataset_id"].strip(): row for row in _reader}
+        conn_rows = {}
+        for row in _reader:
+            ds_key = row["dataset_id"].strip()
+            if ds_key in conn_rows:
+                _log_repoint.warning(
+                    "[repoint] Duplicate dataset_id '%s' in %s — later row wins",
+                    ds_key, csv_path,
+                )
+            conn_rows[ds_key] = row
 
     dry_run = cfg.get("api", {}).get("dry_run", True)
     target_base_url = cfg["target"]["base_url"]

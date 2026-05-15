@@ -35,7 +35,7 @@ def _collect_workspace_ids(cfg: dict) -> list:
         if wave_cfg is None:
             log.warning("RLS audit: unknown wave %r — no workspaces to scan", wave_name)
             return []
-        return list(wave_cfg.get("workspace_ids", []))
+        return list(dict.fromkeys(wave_cfg.get("workspace_ids", [])))
     # --validate-only without --wave: union of all waves
     ids = []
     for wave_info in waves.values():

@@ -85,6 +85,24 @@ class TestWaveScopedScan:
         assert all("ws-1" in u for u in dataset_urls)
         assert not any("ws-2" in u for u in dataset_urls)
 
+    def test_duplicate_workspace_ids_in_wave_are_deduplicated(self):
+        """Duplicate IDs in wave workspace_ids must not cause duplicate API calls."""
+        called_urls = []
+
+        def _track(url, **kwargs):
+            called_urls.append(url)
+            return {"value": []}
+
+        cfg = _cfg(wave="wave1")
+        cfg["waves"]["wave1"]["workspace_ids"] = ["ws-1", "ws-1", "ws-1"]
+
+        with patch("fase1_discovery.validators.check_rls.api_get", side_effect=_track), \
+             patch("fase1_discovery.validators.check_rls.get_headers", return_value={}):
+            check_rls_roles(cfg)
+
+        dataset_urls = [u for u in called_urls if "/datasets" in u and "/roles" not in u]
+        assert len(dataset_urls) == 1
+
 
 # ---------------------------------------------------------------------------
 # TestFullTenantScanOnValidateOnly

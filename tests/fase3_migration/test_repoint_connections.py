@@ -208,3 +208,29 @@ class TestMissingWorkspaceInStateRaisesApiError:
 
         with pytest.raises(ApiError, match="not found in state"):
             run_connection_repoint(cfg, "ws-src", state)
+
+
+# ---------------------------------------------------------------------------
+# TestDuplicateDatasetIdWarning
+# ---------------------------------------------------------------------------
+
+class TestDuplicateDatasetIdWarning:
+    """Duplicate dataset_id rows in CSV → warning logged, last row wins (no crash)."""
+
+    def test_duplicate_row_logs_warning(self, tmp_path, caplog):
+        import logging
+        # Write CSV with two rows for the same dataset_id
+        dup_csv = tmp_path / "dup_connection_mapping.csv"
+        dup_csv.write_text(
+            "dataset_id,workspace_id,datasource_type,old_server,old_database,"
+            "new_server,new_database,old_gateway_id,new_gateway_id,new_datasource_id\n"
+            "ds-src-1,ws-tgt,Sql,old-sql.example.com,OldDB,new-sql.example.com,NewDB,,,\n"
+            "ds-src-1,ws-tgt,Sql,old-sql.example.com,OldDB,other-new.example.com,OtherDB,,,\n",
+            encoding="utf-8",
+        )
+        cfg = _cfg(dry_run=True, conn_csv=str(dup_csv))
+
+        with caplog.at_level(logging.WARNING, logger="fase3_migration.repoint_connections"):
+            run_connection_repoint(cfg, "ws-src", _state())
+
+        assert any("Duplicate dataset_id" in r.message for r in caplog.records)
