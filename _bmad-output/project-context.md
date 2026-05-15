@@ -23,7 +23,7 @@ existing_patterns_found: 22
 _Critical rules and patterns AI agents must follow when implementing code in this project.
 Focus on unobvious details that agents might otherwise miss._
 
-_Last refreshed: 2026-05-15 — covers all 22 stories (Epics 1–6, all done)._
+_Last refreshed: 2026-05-15 — covers all 23 stories (Epics 1–6 + story 4-4 addendum, all done)._
 
 ---
 
@@ -168,7 +168,7 @@ data = api_get(url, headers=headers, cfg=cfg["api"])
 
 ---
 
-## Wave State Schema (Story 3.1 — locked)
+## Wave State Schema (Story 3.1 + 4.4 — locked)
 
 ```json
 {
@@ -183,6 +183,15 @@ data = api_get(url, headers=headers, cfg=cfg["api"])
           "target_gateway_id": "<id_or_null>",
           "source_gateway_name": "<name>"
         }
+      },
+      "dashboard_recovery": {
+        "<source_dashboard_id>": {
+          "target_dashboard_id": "<uuid>",
+          "completed_tile_ids": ["<tile_id>", "..."]
+        }
+      },
+      "connection_repoint_progress": {
+        "completed_source_dataset_ids": ["<source_ds_id>", "..."]
       }
     }
   }
@@ -197,10 +206,15 @@ data = api_get(url, headers=headers, cfg=cfg["api"])
 - **Never return state** from step functions (`run_dataset_migration`, `run_report_migration`, etc.).
 - Atomic write pattern: temp file in same directory → `os.replace(tmp, path)`. Never `shutil.move()`.
 - One checkpoint file per wave (NFR10): delete prior `wave_state_{wave_name}_*.json` before writing.
+- `dashboard_recovery` is written by `run_dashboard_migration` — do NOT write it from any other function.
+- `connection_repoint_progress` is written by `run_connection_repoint` — do NOT write it from any other function.
 
 **Resume semantics:**
 - `status == "complete"` → skip (log `"[RESUME] Skipping workspace {id} — already complete"`)
 - `status == "failed"` or `"in_progress"` or `"gateway_pending"` → retry
+- `dashboard_recovery[<source_dashboard_id>].target_dashboard_id` present → reuse that ID, do not create a new dashboard; verify it still exists via GET before proceeding, raise `ApiError` if missing
+- `dashboard_recovery[<source_dashboard_id>].completed_tile_ids` → skip tiles whose IDs are in this list
+- `connection_repoint_progress.completed_source_dataset_ids` → skip source dataset IDs already in this list
 
 ---
 
@@ -225,7 +239,7 @@ data = api_get(url, headers=headers, cfg=cfg["api"])
 **Step function signatures:**
 ```python
 run_dataset_migration(cfg, workspace_id, state, phase="import", audit=None) -> None
-run_gateway_remap(cfg, workspace_id, state) -> None           # in pipelines/run_wave.py
+run_gateway_remap(cfg, workspace_id, state, audit=None) -> None  # in pipelines/run_wave.py
 run_connection_repoint(cfg, workspace_id, state, audit=None) -> None
 run_report_migration(cfg, workspace_id, state, audit=None) -> None
 run_dashboard_migration(cfg, workspace_id, state, audit=None) -> None
@@ -241,6 +255,7 @@ run_uat(cfg, workspace_id, state, rls_flags=None) -> list[dict]
 - `run_connection_repoint` has an internal gateway gate: if any gateway_map entry is `"unmapped"` → raises `ApiError` immediately (defense-in-depth; orchestration gate is the primary check)
 - `run_access_assignment` is **idempotent** — re-assigning a group returns 200; safe to re-run
 - Per-workspace failures do NOT abort wave — catch in `try/finally`, mark `status="failed"`, save state, continue
+- **All 6 step functions accept `audit=None`** — `run_gateway_remap` was updated in story 4-4; passing `audit` triggers exactly one `audit.log()` call per step
 
 ---
 

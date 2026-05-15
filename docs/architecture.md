@@ -1,6 +1,6 @@
 # Architecture — Power BI Migration Toolkit
 
-**Generated:** 2026-05-15 | **Pattern:** Phase-based ETL Pipeline, CLI-driven
+**Generated:** 2026-05-15 | **Last updated:** 2026-05-15 (story 4-4: resume-safe partial failure recovery) | **Pattern:** Phase-based ETL Pipeline, CLI-driven
 
 ---
 
@@ -78,8 +78,8 @@ Operator
 |---------------------------|----------------------------------------------------------------|
 | `migrate_datasets.py`     | Export PBIX → import into target → trigger refresh → confirm  |
 | `migrate_reports.py`      | Clone reports into target workspace; re-bind to new dataset IDs |
-| `migrate_dashboards.py`   | Dashboard tile re-binding                                      |
-| `repoint_connections.py`  | PATCH UpdateDatasources API — cloud and on-prem gateway rebind |
+| `migrate_dashboards.py`   | Dashboard tile re-binding; resume-safe via `dashboard_recovery` checkpoint state |
+| `repoint_connections.py`  | PATCH UpdateDatasources API — cloud and on-prem gateway rebind; resume-safe via `connection_repoint_progress` checkpoint state |
 | `assign_access.py`        | POST /groups/{id}/users — AAD groups → workspace roles        |
 
 ### `fase4_uat/` — UAT Verification
@@ -169,15 +169,30 @@ validate_config(cfg)                         # fail-fast on missing required key
   "wave": "wave1",
   "workspaces": {
     "<workspace_id>": {
-      "status": "completed|failed|in-progress",
+      "status": "completed|failed|in-progress|gateway_pending",
       "dataset_id_map": { "<source_id>": "<target_id>" },
-      "steps_completed": ["datasets", "reports", "connections", "access"]
+      "gateway_map": {
+        "<connection_id>": { "status": "remapped|unmapped", "target_gateway_id": "<id_or_null>", "source_gateway_name": "<name>" }
+      },
+      "dashboard_recovery": {
+        "<source_dashboard_id>": {
+          "target_dashboard_id": "<uuid>",
+          "completed_tile_ids": ["<tile_id>", "..."]
+        }
+      },
+      "connection_repoint_progress": {
+        "completed_source_dataset_ids": ["<source_ds_id>", "..."]
+      }
     }
   }
 }
 ```
 
 `--resume-wave` reads the latest state file and skips workspaces with `status=completed`.
+
+**Resume-safe step fields:**
+- `dashboard_recovery` — written by `migrate_dashboards.py` immediately after each `Add Dashboard` and each successful tile clone. On rerun, stores target dashboard ID is reused (not recreated), and already-cloned tiles are skipped. Raises `ApiError` if a stored target dashboard ID no longer exists in the target tenant.
+- `connection_repoint_progress` — written by `repoint_connections.py` after each successful `UpdateDatasources` PATCH. On rerun, already-repointed datasets are skipped deterministically.
 
 ---
 
@@ -190,6 +205,8 @@ timestamp | wave | workspace_id | operation | http_method | endpoint | response_
 ```
 
 `AuditWriter` flushes after every write → a mid-wave crash preserves all entries up to the failure point.
+
+**Step audit coverage (all steps emit exactly one `audit.log()` call when `audit` is provided):** `dataset_migration`, `gateway_remap`, `connection_repoint`, `report_migration`, `dashboard_migration`, `access_assignment`.
 
 ---
 

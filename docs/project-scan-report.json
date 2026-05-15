@@ -4,24 +4,79 @@
     "started": "2026-05-15T00:00:00Z",
     "last_updated": "2026-05-15T00:00:00Z"
   },
-  "mode": "initial_scan",
+  "mode": "full_rescan",
   "scan_level": "deep",
   "project_root": "/home/indrap/script/powerbi_migration_toolkit",
   "project_knowledge": "/home/indrap/script/powerbi_migration_toolkit/docs",
   "completed_steps": [
-    {"step": "step_1", "status": "completed", "timestamp": "2026-05-15T00:00:00Z", "summary": "Classified as monolith, 1 part, project_type_id=data (Python data pipeline)"},
-    {"step": "step_2", "status": "completed", "timestamp": "2026-05-15T00:00:00Z", "summary": "Found 1 existing doc (README.md). No prior docs/ index."},
-    {"step": "step_3", "status": "completed", "timestamp": "2026-05-15T00:00:00Z", "summary": "Tech stack: Python 3.11, requests, pyyaml, pandas, openpyxl, msal (unused). Conda env: pbi-migration."},
-    {"step": "step_4", "status": "completed", "timestamp": "2026-05-15T00:00:00Z", "summary": "Deep scan complete. Data models (CSV schemas), config patterns, auth patterns, entry points documented."},
-    {"step": "step_5", "status": "completed", "timestamp": "2026-05-15T00:00:00Z", "summary": "Source tree with 8 critical folders documented in source-tree-analysis.md"},
-    {"step": "step_6", "status": "completed", "timestamp": "2026-05-15T00:00:00Z", "summary": "Dev setup (conda + env vars), CLI invocation, pytest, wave orchestration documented in development-guide.md"},
-    {"step": "step_8", "status": "completed", "timestamp": "2026-05-15T00:00:00Z", "summary": "Architecture doc written: architecture.md"},
-    {"step": "step_9", "status": "completed", "timestamp": "2026-05-15T00:00:00Z", "summary": "project-overview.md, data-models.md, source-tree-analysis.md, development-guide.md written"},
-    {"step": "step_10", "status": "completed", "timestamp": "2026-05-15T00:00:00Z", "summary": "Master index generated: index.md"}
+    {
+      "step": "step_1",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "Classified as monolith, 1 part, project_type_id=data (Python data pipeline)"
+    },
+    {
+      "step": "step_2",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "Found 1 existing doc (README.md). No prior docs/ index."
+    },
+    {
+      "step": "step_3",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "Tech stack: Python 3.11, requests, pyyaml, pandas, openpyxl, msal (unused). Conda env: pbi-migration."
+    },
+    {
+      "step": "step_4",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "Deep scan complete. Data models (CSV schemas), config patterns, auth patterns, entry points documented."
+    },
+    {
+      "step": "step_5",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "Source tree with 8 critical folders documented in source-tree-analysis.md"
+    },
+    {
+      "step": "step_6",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "Dev setup (conda + env vars), CLI invocation, pytest, wave orchestration documented in development-guide.md"
+    },
+    {
+      "step": "step_8",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "Architecture doc written: architecture.md"
+    },
+    {
+      "step": "step_9",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "project-overview.md, data-models.md, source-tree-analysis.md, development-guide.md written"
+    },
+    {
+      "step": "step_10",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "Master index generated: index.md"
+    },
+    {
+      "step": "full_rescan_4_4",
+      "status": "completed",
+      "timestamp": "2026-05-15T00:00:00Z",
+      "summary": "Deep rescan for story 4-4. Updated: architecture.md (module desc, wave state schema, audit coverage), project-context.md (wave state schema + new fields, step signatures, resume semantics, step rules). 382 tests pass."
+    }
   ],
-  "current_step": "step_11",
+  "current_step": "complete",
   "project_types": [
-    {"part_id": "root", "project_type_id": "data", "display_name": "Python Data Pipeline / CLI Tool"}
+    {
+      "part_id": "root",
+      "project_type_id": "data",
+      "display_name": "Python Data Pipeline / CLI Tool"
+    }
   ],
   "findings": {
     "project_classification": "monolith, 1 part, data pipeline",
