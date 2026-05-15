@@ -237,6 +237,13 @@ class TestLoadConnectionEnvMap:
         result = _load_connection_env_map(str(csv_path))
         assert result == {}
 
+    def test_returns_empty_dict_when_no_dataset_id_column(self, tmp_path):
+        csv_path = tmp_path / "connection_mapping.csv"
+        csv_path.write_text("datasource_type,environment\nSql,production\n", encoding="utf-8")
+
+        result = _load_connection_env_map(str(csv_path))
+        assert result == {}
+
     def test_pre_loads_all_env_values(self, tmp_path):
         csv_path = tmp_path / "connection_mapping.csv"
         csv_path.write_text(
@@ -258,6 +265,18 @@ class TestLoadConnectionEnvMap:
 
         result = _load_connection_env_map(str(csv_path))
         assert result["ds-1"] == "UNKNOWN"
+
+    def test_dataset_id_with_whitespace_is_stripped(self, tmp_path):
+        csv_path = tmp_path / "connection_mapping.csv"
+        csv_path.write_text(
+            "dataset_id,datasource_type,environment\n"
+            "  ds-padded  ,Sql,production\n",
+            encoding="utf-8",
+        )
+
+        result = _load_connection_env_map(str(csv_path))
+        assert "ds-padded" in result
+        assert result["ds-padded"] == "production"
 
 
 class TestLookupConnectionEnv:

@@ -105,7 +105,8 @@ def _load_connection_env_map(connection_csv_path: str) -> dict:
     """
     Pre-load connection_mapping.csv into a {dataset_id: environment} dict.
 
-    Returns an empty dict if the file is missing or lacks an "environment" column.
+    Returns an empty dict if the file is missing or lacks an "environment" or
+    "dataset_id" column.
     Replaces per-dataset calls to _lookup_connection_env inside run_uat to reduce
     repeated full-file scans from O(datasets * rows) to O(rows) total.
     """
@@ -113,10 +114,11 @@ def _load_connection_env_map(connection_csv_path: str) -> dict:
     try:
         with open(connection_csv_path, newline="", encoding="utf-8") as f:
             reader = csv.DictReader(f)
-            if "environment" not in (reader.fieldnames or []):
+            fieldnames = reader.fieldnames or []
+            if "environment" not in fieldnames or "dataset_id" not in fieldnames:
                 return result
             for row in reader:
-                ds_id = row.get("dataset_id")
+                ds_id = (row.get("dataset_id") or "").strip()
                 if ds_id:
                     result[ds_id] = row.get("environment") or "UNKNOWN"
     except FileNotFoundError:
