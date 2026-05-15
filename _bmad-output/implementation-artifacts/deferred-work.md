@@ -11,3 +11,7 @@
 ## Deferred from: code review of 4-3-connection-repointing (2026-05-15)
 
 - **Partial repoint state after mid-loop network exception** [repoint_connections.py] — If `_api_patch` raises a network exception partway through the dataset loop, earlier repoints are not rolled back. Rollback/saga pattern is out of scope for this story. Future work: persist the last successfully repointed dataset index in wave state so re-runs can resume rather than restart.
+
+## Deferred from: QA expansion session (2026-05-15)
+
+- **`run_gateway_remap` does not call `audit.log()`** [run_wave.py] — All other step functions (`run_dataset_migration`, `run_connection_repoint`, `run_report_migration`, `run_dashboard_migration`, `run_access_assignment`) call `audit.log()` once when `audit` is not None. `run_gateway_remap` accepts the `audit` parameter but silently ignores it. Fix: add an `audit.log(...)` call consistent with the other steps. Tests in `test_gateway_remap.py` currently assert no-raise only; update to `assert_called_once()` after fix.

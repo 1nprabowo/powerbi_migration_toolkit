@@ -369,6 +369,15 @@ with AuditWriter(audit_path, wave=wave_name) as audit:
 - **Dry-run mode is the safe integration test harness** — `api.dry_run: true` exercises pipeline logic without live API calls.
 - **Token cache bleed between tests** — clear `_token_cache` via pytest fixture: `src.auth._token_cache.clear()`.
 - **`generate_rls_remediation_csv` mock** — returns `(None, {})` tuple (not `None` alone); old mocks returning `None` will break tuple-unpack callers.
+- **Multi-patch tests use `contextlib.ExitStack`** — `with *[patch(p) for p in list]:` is NOT valid Python syntax. Use `ExitStack` for dynamic patch stacking:
+  ```python
+  from contextlib import ExitStack
+  with ExitStack() as stack:
+      for p in patch_list:
+          stack.enter_context(patch(p))
+      # test body here
+  ```
+  For static multi-patch tests, chain with `\` line continuation instead.
 
 ---
 
@@ -393,6 +402,7 @@ with AuditWriter(audit_path, wave=wave_name) as audit:
 - **`datetime.now()` timezone-naive in skipped CSV filename** [`assign_access.py`] — Apply `datetime.now(timezone.utc)` fix (same as audit.py fix in CR 4-3).
 - **Partial repoint state after mid-loop network exception** [`repoint_connections.py`] — No rollback. Future: persist last successfully repointed dataset index in wave state.
 - **Duplicate `dataset_id` rows in connection_mapping.csv silently dropped** [`repoint_connections.py`] — Dict last-write-wins with no warning. Low-probability with operator-prepared CSVs.
+- **`run_gateway_remap` accepts `audit` param but never calls `audit.log()`** [`run_wave.py:run_gateway_remap`] — All other step functions call `audit.log()` once if `audit` is not None. This step does not. Tests written as smoke tests (no-raise) rather than `assert_called_once()`. Address in a future QQ session alongside other audit consistency work.
 - **Duplicate workspace IDs in wave-scoped RLS path** [`check_rls.py`] — `dict.fromkeys` dedup applies only to all-waves path; wave-scoped path returns raw list.
 - **CSV audit logs use `csv.DictWriter`** — one row per operation, with a `timestamp` field in ISO format.
 
