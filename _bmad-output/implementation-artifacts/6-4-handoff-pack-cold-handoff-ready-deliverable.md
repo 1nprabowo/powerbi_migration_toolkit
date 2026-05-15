@@ -1,6 +1,6 @@
 # Story 6.4: Handoff Pack — Cold-Handoff Ready Deliverable
 
-Status: review
+Status: done
 
 ## Story
 
@@ -112,3 +112,32 @@ Non-wave-scoped artifacts (inventory, UAT report, XLSX files) are matched by typ
 ### Regression baseline
 
 Before this story: **294 passing**. After: **299 passing** (+5).
+
+---
+
+## Code Review Findings (2026-05-15)
+
+### Patched
+
+None — implementation is clean.
+
+### Dismissed
+
+- **`zipfile` missing module-level import in test file** — Subagent flagged `NameError` in
+  `test_config_yaml_excluded` and `test_mappings_dir_excluded`. Verified: all three methods that
+  use `zipfile.ZipFile` each have a local `import zipfile` inline. Tests pass.
+
+### Deferred
+
+- **Timezone-naive timestamp in ZIP filename** [run_wave.py:~352] — `datetime.now()` vs
+  `datetime.now(timezone.utc)`. Same pattern as prior deferred items; low impact since filenames
+  are only for human reference.
+- **Flat `arcname` collision** [run_wave.py:~356] — Two files with the same basename from
+  different paths would silently overwrite each other in the ZIP. Operator-managed output
+  directories make this extremely unlikely; deferred.
+- **Glob metacharacter injection via `wave_name`** — `wave_name` comes from
+  `config/config.yaml` written by operators, not untrusted external input. Deferred.
+
+### Regression
+
+317 / 317 passed, 0 warnings (no changes made).

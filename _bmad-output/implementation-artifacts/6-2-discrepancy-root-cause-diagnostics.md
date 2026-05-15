@@ -1,6 +1,6 @@
 # Story 6.2: Discrepancy Root-Cause Diagnostics
 
-Status: review
+Status: done
 
 ## Story
 
@@ -233,3 +233,31 @@ Do NOT add the column to the CSV in this story — that is operator data, not co
 - `tests/fase1_discovery/test_validators.py` — 2 mock updates
 - `fase4_uat/uat_compare.py` — `_fetch_last_refresh`, `_lookup_connection_env`, `run_uat` updated
 - `tests/fase4_uat/test_uat_compare.py` — 12 new tests
+
+---
+
+## Code Review Findings (2026-05-15)
+
+### Patched
+
+1. **Duplicate class definitions in `test_uat_compare.py`** [test_uat_compare.py:183–317] —
+   `TestFetchLastRefresh`, `TestLookupConnectionEnv`, `_diag_api_get`, and `TestRunUatDiagnostics`
+   were each defined twice. Python silently overwrites class names at import time, so the first
+   12 test methods were dead code and never executed. Removed the first (dead) set.
+
+2. **`FileNotFoundError` path in `_lookup_connection_env` untested** [test_uat_compare.py] —
+   AC6 requires `"UNKNOWN"` when the CSV file is not found. The `except FileNotFoundError: pass`
+   branch existed in the implementation but had no test. Added
+   `test_returns_unknown_when_file_not_found` to `TestLookupConnectionEnv`.
+
+### Deferred
+
+- **CSV re-read per dataset in `_lookup_connection_env`** — Already noted in 6-1 deferred work.
+  No change.
+- **Duplicate log line for CSV written** — `generate_rls_remediation_csv` logs internally and
+  `run_wave.py` logs again. Low severity; removing would require plumbing changes to distinguish
+  callers.
+
+### Regression
+
+317 / 317 passed, 0 warnings after all patches.

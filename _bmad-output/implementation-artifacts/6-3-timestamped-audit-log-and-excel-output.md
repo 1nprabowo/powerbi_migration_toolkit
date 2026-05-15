@@ -1,6 +1,6 @@
 # Story 6.3: Timestamped Audit Log & Excel Output Files
 
-Status: review
+Status: done
 
 ## Story
 
@@ -208,3 +208,33 @@ def run_dataset_migration(cfg, workspace_id, state, phase="import", audit=None):
 ### Regression baseline
 
 Before this story: **281 passing**. After: **294 passing** (+13).
+
+---
+
+## Code Review Findings (2026-05-15)
+
+### Patched
+
+None — implementation is clean.
+
+### Dismissed
+
+- **Timestamp format `+00:00` vs `"Z"` spec deviation** — Spec prescribes
+  `datetime.utcnow().isoformat() + "Z"`. Code uses `datetime.now(timezone.utc).isoformat()`
+  which produces `+00:00`. This was an intentional improvement from the deprecated `utcnow()`,
+  consistent with the same fix applied earlier in `audit.py`. Both are valid ISO-8601 UTC
+  representations; the test correctly asserts `endswith("+00:00")`.
+
+### Deferred
+
+- **File handle leak if `writeheader()`/`flush()` raises in `__enter__`** [audit.py:~28] —
+  If `open()` succeeds but `writeheader()` raises, `__exit__` is not called (Python only calls
+  `__exit__` when `__enter__` completes). Very unlikely in practice; a `try/finally` in
+  `__enter__` would guard it. Deferred.
+- **`xlsx_path` parent directory not created before `wb.save()`** [audit.py:~61] —
+  If the parent directory doesn't exist, `wb.save()` raises. In the convert_* callers the XLSX
+  is always written alongside the CSV (same directory), so the parent always exists. Deferred.
+
+### Regression
+
+317 / 317 passed, 0 warnings (no changes made).
