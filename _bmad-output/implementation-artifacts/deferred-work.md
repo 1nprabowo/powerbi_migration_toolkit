@@ -7,8 +7,6 @@
 
 ## Deferred from: code review of 5-1-workspace-access-assignment (2026-05-15)
 
-- **`_get_headers` called per-row inside loop** [assign_access.py:~276] — Token fetched O(n) times. Acquire once before the loop. No correctness impact; same pattern exists across codebase.
-- **`datetime.now()` timezone-naive in skipped CSV filename** [assign_access.py:~310] — Same issue as `audit.py` (fixed in code review of 4-3). Apply same `datetime.now(timezone.utc)` fix here.
 - **Silent fallback when `workspace_mapping.csv` absent produces no-op** [assign_access.py:~202] — `_resolve_target_ws_access` returns source ID when mapping file is missing, causing row filter to silently produce zero rows. Matches pattern across all migration steps; address holistically if ever changed.
 
 - **Partial repoint state after mid-loop network exception** [repoint_connections.py:~300-319] — If `_api_patch` raises a network exception partway through the dataset loop, earlier repoints are not rolled back. Rollback/saga pattern is out of scope for this story. Future work: persist the last successfully repointed dataset index in wave state so re-runs can resume rather than restart.

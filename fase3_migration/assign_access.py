@@ -32,7 +32,7 @@ import sys
 import csv
 import yaml
 import requests
-from datetime import datetime
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from src.auth import get_headers
@@ -231,6 +231,7 @@ def run_access_assignment(cfg: dict, workspace_id: str, audit=None) -> None:
     dry_run = cfg.get("api", {}).get("dry_run", True)
     target_base_url = cfg["target"]["base_url"]
     output_dir = cfg.get("project", {}).get("output_dir", "output")
+    headers = _get_headers(cfg, tenant_key="target") if not dry_run else {}
     skipped = []
 
     if audit:
@@ -256,7 +257,6 @@ def run_access_assignment(cfg: dict, workspace_id: str, audit=None) -> None:
             continue
 
         url = f"{target_base_url}/groups/{target_workspace_id}/users"
-        headers = _get_headers(cfg, tenant_key="target")
         payload = {
             "identifier": group_id,
             "groupUserAccessRight": role,
@@ -299,7 +299,7 @@ def run_access_assignment(cfg: dict, workspace_id: str, audit=None) -> None:
 
     # Write skipped CSV (live mode only, only if any skipped)
     if skipped:
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         os.makedirs(output_dir, exist_ok=True)
         skip_path = os.path.join(output_dir, f"access_skipped_{workspace_id}_{ts}.csv")
         with open(skip_path, "w", newline="", encoding="utf-8") as f:
