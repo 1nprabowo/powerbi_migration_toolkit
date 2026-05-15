@@ -468,3 +468,70 @@ class TestRunDashboardMigrationAudit:
             md.run_dashboard_migration(cfg, "ws-src", state, audit=mock_audit)
 
         mock_audit.log.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# TestRunDashboardMigrationResumeRecovery
+# ---------------------------------------------------------------------------
+
+class TestRunDashboardMigrationResumeRecovery:
+    """Checkpoint state drives dashboard resume without duplicate creates/clones."""
+
+    def test_resume_reuses_target_dashboard_and_skips_completed_tiles(self):
+        cfg = _cfg()
+        state = _state()
+        state["workspaces"]["ws-src"]["dashboard_recovery"] = {
+            "dash-1": {
+                "target_dashboard_id": "dash-tgt-existing",
+                "completed_tile_ids": ["tile-1"],
+            }
+        }
+
+        def _api_get_side(url, headers, cfg):
+            if url.endswith("/groups/ws-src/dashboards"):
+                return _DASHBOARDS_RESPONSE
+            if url.endswith("/groups/ws-src/dashboards/dash-1/tiles"):
+                return {"value": [
+                    {"id": "tile-1", "datasetId": "ds-src-1"},
+                    {"id": "tile-2", "datasetId": None},
+                ]}
+            if url.endswith("/groups/ws-src/dashboards/dash-tgt-existing"):
+                return {"id": "dash-tgt-existing", "displayName": "SalesDashboard"}
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
+             patch("fase3_migration.migrate_dashboards.api_get", side_effect=_api_get_side), \
+             patch("fase3_migration.migrate_dashboards.api_post") as mpost, \
+             patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
+            md.run_dashboard_migration(cfg, "ws-src", state)
+
+        assert mpost.call_count == 1
+        tile_url = mpost.call_args.args[0]
+        assert "/tiles/tile-2/Clone" in tile_url
+
+    def test_missing_checkpointed_target_dashboard_raises_api_error(self):
+        cfg = _cfg()
+        state = _state()
+        state["workspaces"]["ws-src"]["dashboard_recovery"] = {
+            "dash-1": {
+                "target_dashboard_id": "dash-tgt-missing",
+                "completed_tile_ids": [],
+            }
+        }
+
+        def _api_get_side(url, headers, cfg):
+            if url.endswith("/groups/ws-src/dashboards"):
+                return _DASHBOARDS_RESPONSE
+            if url.endswith("/groups/ws-tgt/dashboards/dash-tgt-missing"):
+                raise ApiError("target dashboard not found")
+            if url.endswith("/groups/ws-src/dashboards/dash-1/tiles"):
+                return _TILES_WITH_DATASET
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch("fase3_migration.migrate_dashboards.get_headers", return_value=_HEADERS), \
+             patch("fase3_migration.migrate_dashboards._resolve_target_workspace", return_value="ws-tgt"), \
+             patch("fase3_migration.migrate_dashboards.api_get", side_effect=_api_get_side), \
+             patch("fase3_migration.migrate_dashboards.api_post"), \
+             patch("fase3_migration.migrate_dashboards.os.path.exists", return_value=False):
+            with pytest.raises(ApiError, match="Checkpoint state is inconsistent|target dashboard not found"):
+                md.run_dashboard_migration(cfg, "ws-src", state)

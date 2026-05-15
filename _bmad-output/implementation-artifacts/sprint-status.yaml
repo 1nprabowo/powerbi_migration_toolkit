@@ -93,3 +93,9 @@ development_status:
   # PATCH tile endpoint does not exist — refactor required (create empty dashboard
   # + Clone Tile In Group with targetModelId).
   3-5-dashboard-tile-datasource-rebind: done
+
+  # Epic 4 (addendum): Resume-safe partial failure recovery
+  # Stabilization story created 2026-05-15 after project retrospective.
+  # Bundles dashboard orphan recovery via checkpoint state, connection repoint
+  # resume safety, and gateway remap audit logging parity.
+  4-4-resume-safe-partial-failure-recovery: review

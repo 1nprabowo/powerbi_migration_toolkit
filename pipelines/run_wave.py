@@ -483,6 +483,16 @@ def run_gateway_remap(cfg: dict, workspace_id: str, state: dict, audit=None) -> 
     src_headers = get_headers(cfg, tenant_key="source")
     tgt_headers = get_headers(cfg, tenant_key="target")
 
+    if audit:
+        audit.log(
+            workspace_id=workspace_id,
+            operation="gateway_remap",
+            http_method="POST",
+            endpoint=f"/groups/{target_workspace_id}/datasets/*/Default.BindToGateway",
+            response_code=0,
+            result="stub",
+        )
+
     # Initialise gateway_map in state
     gateway_map: dict = {}
     state["workspaces"][workspace_id]["gateway_map"] = gateway_map

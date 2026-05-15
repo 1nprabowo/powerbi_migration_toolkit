@@ -414,3 +414,61 @@ class TestConnectionRepointAudit:
         run_connection_repoint(cfg, "ws-src", state, audit=mock_audit)
 
         mock_audit.log.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# TestConnectionRepointResumeRecovery
+# ---------------------------------------------------------------------------
+
+class TestConnectionRepointResumeRecovery:
+    """Checkpoint state skips already repointed datasets on rerun."""
+
+    def test_completed_dataset_ids_are_skipped_on_rerun(self, tmp_path):
+        two_row_csv = tmp_path / "two_datasets.csv"
+        two_row_csv.write_text(
+            "dataset_id,workspace_id,datasource_type,old_server,old_database,"
+            "new_server,new_database,old_gateway_id,new_gateway_id,new_datasource_id\n"
+            "ds-src-1,ws-tgt,Sql,old-sql.example.com,OldDB,new-sql.example.com,NewDB,,,\n"
+            "ds-src-2,ws-tgt,Sql,old-sql.example.com,DB2,new-sql.example.com,NewDB2,,,\n",
+            encoding="utf-8",
+        )
+        _write_ws_csv(tmp_path)
+        cfg = _cfg(dry_run=False, conn_csv=str(two_row_csv))
+        cfg["mappings"]["workspace_csv"] = str(tmp_path / "workspace_mapping.csv")
+        state = _state(dataset_id_map={"ds-src-1": "ds-tgt-1", "ds-src-2": "ds-tgt-2"})
+        state["workspaces"]["ws-src"]["connection_repoint_progress"] = {
+            "completed_source_dataset_ids": ["ds-src-1"]
+        }
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+
+        with patch("fase3_migration.repoint_connections._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.repoint_connections._api_patch",
+                   return_value=mock_resp) as mocked:
+            run_connection_repoint(cfg, "ws-src", state)
+
+        mocked.assert_called_once()
+        url = mocked.call_args.args[0]
+        assert "/datasets/ds-tgt-2/" in url
+
+    def test_successful_repoint_records_completed_dataset_id(self, tmp_path):
+        conn_csv = _write_conn_csv(tmp_path)
+        _write_ws_csv(tmp_path)
+        cfg = _cfg(dry_run=False, conn_csv=conn_csv)
+        cfg["mappings"]["workspace_csv"] = str(tmp_path / "workspace_mapping.csv")
+        state = _state()
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+
+        with patch("fase3_migration.repoint_connections._get_headers",
+                   return_value={"Authorization": "Bearer tok"}), \
+             patch("fase3_migration.repoint_connections._api_patch",
+                   return_value=mock_resp):
+            run_connection_repoint(cfg, "ws-src", state)
+
+        assert state["workspaces"]["ws-src"]["connection_repoint_progress"] == {
+            "completed_source_dataset_ids": ["ds-src-1"]
+        }

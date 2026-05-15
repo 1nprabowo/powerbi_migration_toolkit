@@ -352,10 +352,10 @@ class TestRunGatewayRemapMixedDatasources:
 # ---------------------------------------------------------------------------
 
 class TestRunGatewayRemapAudit:
-    """audit param accepted without error (run_gateway_remap accepts but does not use audit)."""
+    """When audit is provided, run_gateway_remap emits exactly one audit entry."""
 
-    def test_audit_param_does_not_raise(self):
-        """Passing an audit object is a no-op — function completes normally."""
+    def test_audit_log_called_when_audit_provided(self):
+        """Passing audit triggers one audit.log() call."""
         cfg = _cfg()
         state = _state()
         mock_audit = MagicMock()
@@ -366,4 +366,6 @@ class TestRunGatewayRemapAudit:
              patch("pipelines.run_wave.get_headers", return_value=_HEADERS), \
              patch("pipelines.run_wave.api_get", side_effect=_api_get_side()), \
              patch("pipelines.run_wave.api_post"):
-            run_gateway_remap(cfg, "ws-src", state, audit=mock_audit)  # must not raise
+            run_gateway_remap(cfg, "ws-src", state, audit=mock_audit)
+
+        mock_audit.log.assert_called_once()

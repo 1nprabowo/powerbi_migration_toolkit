@@ -65,8 +65,10 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
     dry_run = cfg.get("api", {}).get("dry_run", True)
     source_url = cfg["source"]["base_url"]
     target_url = cfg["target"]["base_url"]
-    dataset_id_map = state["workspaces"][workspace_id]["dataset_id_map"]
+    workspace_state = state["workspaces"][workspace_id]
+    dataset_id_map = workspace_state["dataset_id_map"]
     target_workspace_id = _resolve_target_workspace(cfg, workspace_id)
+    dashboard_recovery = workspace_state.get("dashboard_recovery", {})
 
     src_headers = get_headers(cfg, tenant_key="source")
     tgt_headers = get_headers(cfg, tenant_key="target")
@@ -82,6 +84,8 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
     for dashboard in dashboards:
         dashboard_id = dashboard["id"]
         dashboard_name = dashboard.get("displayName", dashboard_id)
+        recovery_entry = dashboard_recovery.get(dashboard_id, {})
+        completed_tile_ids = set(recovery_entry.get("completed_tile_ids", []))
 
         if dry_run:
             log.info(
@@ -89,6 +93,25 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
                 dashboard_name, target_workspace_id,
             )
             target_dashboard_id = None
+        elif recovery_entry.get("target_dashboard_id"):
+            target_dashboard_id = recovery_entry["target_dashboard_id"]
+            try:
+                api_get(
+                    f"{target_url}/groups/{target_workspace_id}/dashboards/{target_dashboard_id}",
+                    headers=tgt_headers,
+                    cfg=cfg["api"],
+                )
+            except ApiError as exc:
+                raise ApiError(
+                    f"Checkpoint state is inconsistent for source dashboard {dashboard_id}: "
+                    f"stored target dashboard {target_dashboard_id} was not found in target workspace "
+                    f"{target_workspace_id} — clean up the target dashboard or checkpoint state before rerunning"
+                ) from exc
+            log.info(
+                "[migrate] Reusing checkpointed target dashboard %s for source dashboard %s",
+                target_dashboard_id,
+                dashboard_id,
+            )
         else:
             response = api_post(
                 f"{target_url}/groups/{target_workspace_id}/dashboards",
@@ -97,6 +120,13 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
                 payload={"name": dashboard_name},
             )
             target_dashboard_id = response["id"]
+            dashboard_recovery = workspace_state.setdefault("dashboard_recovery", {})
+            dashboard_recovery[dashboard_id] = {
+                "target_dashboard_id": target_dashboard_id,
+                "completed_tile_ids": [],
+            }
+            recovery_entry = dashboard_recovery[dashboard_id]
+            completed_tile_ids = set()
             log.info("[migrate] Dashboard %s created as %s", dashboard_id, target_dashboard_id)
 
         # Fetch tiles for this source dashboard
@@ -110,6 +140,14 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
         for tile in tiles:
             tile_id = tile["id"]
             source_dataset_id = tile.get("datasetId")
+
+            if tile_id in completed_tile_ids:
+                log.info(
+                    "[migrate] Skipping previously cloned tile %s for dashboard %s",
+                    tile_id,
+                    dashboard_id,
+                )
+                continue
 
             if source_dataset_id:
                 # Raise if source dataset not in map — no silent skip
@@ -136,6 +174,8 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
                             "targetModelId": target_dataset_id,
                         },
                     )
+                    recovery_entry.setdefault("completed_tile_ids", []).append(tile_id)
+                    completed_tile_ids.add(tile_id)
                     log.info(
                         "[migrate] Tile %s cloned and rebound to dataset %s",
                         tile_id, target_dataset_id,
@@ -154,5 +194,7 @@ def run_dashboard_migration(cfg: dict, workspace_id: str, state: dict, audit=Non
                             "targetWorkspaceId": target_workspace_id,
                         },
                     )
+                    recovery_entry.setdefault("completed_tile_ids", []).append(tile_id)
+                    completed_tile_ids.add(tile_id)
                     log.info("[migrate] Tile %s cloned (no dataset binding)", tile_id)
 

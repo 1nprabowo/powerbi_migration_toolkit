@@ -253,7 +253,8 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
         )
 
     # FR23 self-enforcement gate (defense-in-depth — do NOT remove; orchestration loop is primary)
-    gateway_map = state["workspaces"][workspace_id].get("gateway_map", {})
+    workspace_state = state["workspaces"][workspace_id]
+    gateway_map = workspace_state.get("gateway_map", {})
     if any(v.get("status") == "unmapped" for v in gateway_map.values()):
         raise _ApiError(
             "Gateway remap incomplete — cannot repoint connections until all gateways are remapped"
@@ -286,7 +287,9 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
     dry_run = cfg.get("api", {}).get("dry_run", True)
     target_base_url = cfg["target"]["base_url"]
     target_workspace_id = _resolve_target_workspace(cfg, workspace_id)
-    dataset_id_map = state["workspaces"][workspace_id].get("dataset_id_map", {})
+    dataset_id_map = workspace_state.get("dataset_id_map", {})
+    repoint_progress = workspace_state.get("connection_repoint_progress", {})
+    completed_source_dataset_ids = set(repoint_progress.get("completed_source_dataset_ids", []))
 
     if audit:
         audit.log(
@@ -299,6 +302,13 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
         )
 
     for src_ds_id, tgt_ds_id in dataset_id_map.items():
+        if src_ds_id in completed_source_dataset_ids:
+            _log_repoint.info(
+                "[repoint] Skipping previously repointed dataset %s on resume",
+                src_ds_id,
+            )
+            continue
+
         row = conn_rows.get(src_ds_id)
         if row is None:
             raise _ApiError(
@@ -359,6 +369,9 @@ def run_connection_repoint(cfg: dict, workspace_id: str, state: dict, audit=None
             raise _ApiError(
                 f"Repoint failed for dataset {src_ds_id} [{resp.status_code}]"
             )
+        repoint_progress = workspace_state.setdefault("connection_repoint_progress", {})
+        repoint_progress.setdefault("completed_source_dataset_ids", []).append(src_ds_id)
+        completed_source_dataset_ids.add(src_ds_id)
         _log_repoint.info(
             "[repoint] Repointed dataset %s: %s → %s", src_ds_id, old_server, new_server
         )
