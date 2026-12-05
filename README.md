@@ -2,7 +2,7 @@
 
 Reusable automation toolkit for migrating Power BI environments between tenants.
 
-Built against: **Vale → PTVI migration** (17 workspaces, 238 reports, 1,078 connections, 425 users)
+Built against: **PT A → PT B migration** (17 workspaces, 238 reports, 1,078 connections, 425 users)
 Runbook: Power BI Tenant Migration Playbook v5.0
 
 ---
